@@ -12,6 +12,8 @@
 
 The open milestones are a plan. Details can change when the work starts.
 
+[Proposed additions](#proposed-additions) cover experimental integrity and milestones 8–15. Discuss priorities in [issue-30](https://github.com/R1ftzy/clover/issues/6).
+
 ## Rules for every milestone
 
 - Both worlds use the same engine. Only institutions, policies and explicit experiment settings differ.
@@ -202,3 +204,61 @@ Goal: thousands of citizens and many repeated runs, with results that others can
 - [ ] Comparison of key patterns with real data, where good data exists
 
 Done when: one command runs a stored experiment with 10,000 citizens and many seeds, and writes a report that another person can reproduce.
+
+## Proposed additions
+
+These proposals are open for discussion. The numbers give us a way to refer to each idea. Work on generational mobility could start as soon as milestone 3 records enough family history.
+
+### Before milestone 3 — experimental integrity
+
+- [ ] Count extinction at the end of each run. Include partial months in whole-run totals. Check that starting population plus births minus deaths equals the final count on days 29, 30 and 31.
+- [ ] Reject fractional values for integer settings. Check that the dashboard and CLI reproduce the same run even for seeds above JavaScript's safe integer range.
+- [ ] Define which random draws paired worlds share. Test that an unrelated illness in one world leaves a matched citizen's mortality draw unchanged. Each world still calculates risk from local conditions.
+
+### Milestone 8 — counterfactual simulation
+
+Use milestone 6 saves to branch a run on a chosen day. Keep one branch unchanged and change one policy in the other. Compare the difference within each seed before summarizing across seeds.
+
+Done when two unchanged branches produce identical hashes, and a tax experiment reports how food shortage and employment diverge after the change.
+
+### Milestone 9 — technology and innovation
+
+Let people spend labor and materials on research. Firms and planners can adopt discoveries, train workers and automate tasks. Track how knowledge spreads and which workers lose jobs or change occupations.
+
+Done when a report compares adoption costs, output per hour and displaced workers' earnings with a branch where the discovery was unavailable.
+
+### Milestone 10 — international economics
+
+Connect countries within each experimental world. Let transport costs, exchange rates, tariffs and sanctions affect trade. Test whether differences in relative production costs lead to specialization.
+
+Done when every export matches an import or documented loss, payments reconcile across currencies, and a trade restriction can be compared with open trade.
+
+### Milestone 11 — monetary economics
+
+Add an optional monetary system with bank-created deposits, central bank rates and government borrowing. Keep the fixed-money economy as a baseline. Measure inflation with a published basket of goods.
+
+Done when loans, repayments and government debt reconcile across balance sheets and a rate change can be traced through credit, prices and employment.
+
+### Milestone 12 — generational mobility
+
+Compare parents and children at the same age. Group families by wealth and track children's education, health, lifetime consumption and wealth rank. Report missing observations and early deaths separately.
+
+Done when a transition table shows where children from each parental wealth group end up and how those probabilities change under different inheritance rules.
+
+### Milestone 13 — endogenous institutions
+
+Let citizens form, join, leave and dissolve cooperatives, unions and mutual aid groups. Members contribute time or resources and decide how to use them.
+
+Done when a group can form without a scheduled event, its accounts balance through dissolution, and a report shows costs and benefits for members and nonmembers.
+
+### Milestone 14 — cultural evolution
+
+Let beliefs change through family, school, peers and media. Record exposure and subsequent choices so experiments can distinguish social influence from shared material conditions.
+
+Done when a paired experiment can disable one channel and measure changes in beliefs and behavior across generations.
+
+### Milestone 15 — scientific validation
+
+Extend milestone 7's real-data comparisons. Choose historical periods for calibration and reserve others for testing. Specify competing behavioral rules, predictions and rejection thresholds before evaluating the reserved data.
+
+Done when another researcher can reproduce the comparison from published data sources, settings and seeds, including uncertainty, failed predictions and limits on causal claims.
