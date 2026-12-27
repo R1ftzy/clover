@@ -4,12 +4,12 @@
 
 | Request | Answer |
 |---|---|
-| `GET /api/state` | Day, speed, and for each world: population, sites, homes, last measures, audit |
-| `GET /api/map?world=` | Size, terrain and sites. Cell values: 0 water, 1 plain, 2 forest, 3 hill, +4 for homes |
+| `GET /api/state` | Day, speed, and for each world: population, sites, homes, last measures, audit. A site has its cell, workers, stock, price, wage, condition and debt. A project has `building: true` and its progress |
+| `GET /api/map?world=` | Size and terrain. Sites are in `/api/state`, because new ones appear. Cell values: 0 water, 1 plain, 2 forest, 3 hill, +4 for homes |
 | `GET /api/history?world=&since=` | Monthly rows after day `since` |
 | `GET /api/metrics` | Key, label, unit and definition of each measure |
 | `GET /api/citizens?world=&q=&limit=` | Living citizens, or a search by name or number (up to 500) |
-| `GET /api/citizen?world=&id=` | One citizen: state, traits, family, friends, businesses, history |
+| `GET /api/citizen?world=&id=` | One citizen: state, traits, family, friends, home, savings, businesses, owned homes, history |
 | `GET /api/journal?world=&limit=` | Last transactions, newest first (up to 2,000) |
 | `POST /api/control` | Runs a command, then answers like `/api/state` |
 

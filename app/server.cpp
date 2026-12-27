@@ -21,13 +21,13 @@ json stockJson(const Account& a) {
     return s;
 }
 json partyJson(const Party& p) {
-    static const char* kinds[] = {"nature", "citizen", "site", "store"};
+    static const char* kinds[] = {"nature", "citizen", "site", "store", "home", "bank"};
     return {{"kind", kinds[static_cast<int>(p.kind)]}, {"id", p.id}};
 }
 json briefJson(const World& w, const Citizen& c) {
     return {{"id", c.id}, {"name", c.name}, {"alive", c.alive},
             {"age", c.alive ? w.age(c) : (c.deathDay - c.birthDay) / kYear}, {"sex", c.sex == Sex::Female ? "female" : "male"},
-            {"occupation", c.site >= 0 ? json(kResourceNames[w.sites[c.site].output]) : json()},
+            {"occupation", c.site >= 0 ? json(kJobNames[w.sites[c.site].job()]) : json()},
             {"money", toCoins(c.account.money)}, {"happiness", c.happiness}, {"health", c.health}, {"goal", name(c.goal)}};
 }
 }  // namespace
@@ -82,7 +82,7 @@ json Runner::stateLocked() const {
     for (const World& w : sim_->worlds) {
         json sites = json::array();
         for (const Site& s : w.sites)
-            sites.push_back({{"id", s.id}, {"output", kResourceNames[s.output]}, {"workers", s.workers.size()}, {"capacity", s.capacity},
+            if (!s.gone()) sites.push_back({{"id", s.id}, {"cell", s.cell}, {"building", s.building}, {"progress", s.progress}, {"condition", s.condition}, {"debt", toCoins(s.debt)}, {"output", kResourceNames[s.output]}, {"workers", s.workers.size()}, {"capacity", s.capacity},
                              {"owner", s.owner}, {"open", s.open}, {"stock", toUnits(s.account.stock[s.output])},
                              {"price", toCoins(s.price)}, {"wage", toCoins(s.wage)},
                              {"deposit", s.deposit < 0 ? json() : json(toUnits(s.deposit))}});
@@ -108,10 +108,9 @@ json Runner::map(int world) {
     std::lock_guard lock(mutex_);
     const World& w = at(world);
     static const char* names[] = {"water", "plain", "forest", "hill"};
-    json cells = json::array(), sites = json::array();
+    json cells = json::array();
     for (const Cell& c : w.cells) cells.push_back(static_cast<int>(c.terrain) + (c.residential ? 4 : 0));
-    for (const Site& s : w.sites) sites.push_back({{"id", s.id}, {"cell", s.cell}, {"output", kResourceNames[s.output]}});
-    return {{"width", w.width}, {"height", w.height}, {"terrain", names}, {"cells", cells}, {"sites", sites}};
+    return {{"width", w.width}, {"height", w.height}, {"terrain", names}, {"cells", cells}};
 }
 
 json Runner::history(int world, int since) {
@@ -153,6 +152,9 @@ json Runner::citizen(int world, int id) {
     };
     json events = json::array(), owned = json::array();
     for (auto e = c.history.rbegin(); e != c.history.rend(); ++e) events.push_back({{"day", e->day}, {"text", e->text}});
+    json homes = json::array();
+    for (const Home& h : w.homes)
+        if (h.owner == id) homes.push_back({{"id", h.id}, {"rent", toCoins(h.rent)}, {"debt", toCoins(h.debt)}});
     for (const Site& s : w.sites)
         if (s.owner == id) owned.push_back({{"id", s.id}, {"output", kResourceNames[s.output]}, {"open", s.open}});
     json out = briefJson(w, c);
@@ -160,7 +162,8 @@ json Runner::citizen(int world, int id) {
                 {"stock", stockJson(c.account)}, {"nutrition", c.nutrition}, {"hydration", c.hydration}, {"comfort", c.comfort},
                 {"motivation", c.motivation}, {"stress", c.stress}, {"mother", person(c.mother)}, {"father", person(c.father)},
                 {"spouse", person(c.spouse)}, {"children", people(c.children)}, {"friends", people(c.friends)},
-                {"site", c.site < 0 ? json() : json(c.site)}, {"businesses", owned}, {"events", events},
+                {"site", c.site < 0 ? json() : json(c.site)}, {"businesses", owned}, {"ownedHomes", homes}, {"savings", toCoins(c.deposit)}, {"space", c.space},
+                {"dwelling", c.dwelling < 0 ? json() : json(c.dwelling)}, {"events", events},
                 {"traits", {{"ambition", c.traits.ambition}, {"risk tolerance", c.traits.risk}, {"altruism", c.traits.altruism},
                             {"aggression", c.traits.aggression}, {"sociability", c.traits.sociability},
                             {"patience", c.traits.patience}, {"trust", c.traits.trust}}}});

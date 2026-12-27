@@ -112,8 +112,9 @@ TEST_CASE("empty mines do not break either world") {
         p.mineDeposit = 500;
         World w(2, p, rules);
         run(w, 10 * kYear);
-        for (const Site& s : w.sites)
-            if (s.output == Materials) CHECK((s.deposit == 0 && s.workers.empty()));
+        int mines = 0;
+        for (const Site& s : w.sites) mines += s.output == Materials;
+        CHECK(w.flows.produced[Materials] <= units(500) * mines);
         CHECK(w.audit().empty());
     }
 }

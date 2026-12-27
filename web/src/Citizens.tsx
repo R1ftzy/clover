@@ -39,7 +39,9 @@ export function Citizens({ names, day, seed }: { names: string[]; day: number; s
     ['Age', `${one.age}${one.alive ? '' : `, died: ${one.cause}`}`],
     ['Work', one.occupation ? `${one.occupation}, site ${one.site}` : 'none'],
     ['Goal', one.goal],
-    ['Money', show(one.money)],
+    ['Money', `${show(one.money)} cash, ${show(one.savings)} saved`],
+    ['Home', one.dwelling === null ? 'homeless' : `home ${one.dwelling}`],
+    ['Owns homes', one.ownedHomes.map((h) => `home ${h.id}${h.debt ? ` (debt ${show(h.debt)})` : ''}`).join(', ') || 'none'],
     ['Pantry', Object.entries(one.stock).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')],
     ['Businesses', one.businesses.map((b) => `${b.output} (site ${b.id}${b.open ? '' : ', closed'})`).join(', ') || 'none'],
     ['Partner', <People people={[one.spouse]} open={setId} />],
@@ -48,7 +50,7 @@ export function Citizens({ names, day, seed }: { names: string[]; day: number; s
     ['Friends', <People people={one.friends} open={setId} />],
   ] : []
   const levels: [string, number][] = one ? [
-    ['health', one.health], ['nutrition', one.nutrition], ['hydration', one.hydration], ['comfort', one.comfort],
+    ['health', one.health], ['nutrition', one.nutrition], ['hydration', one.hydration], ['comfort', one.comfort], ['living space', one.space],
     ['happiness', one.happiness], ['stress', one.stress], ['motivation', one.motivation], ['education', one.education],
     ...Object.entries(one.traits),
   ] : []

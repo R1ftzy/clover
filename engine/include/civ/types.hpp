@@ -14,9 +14,14 @@ constexpr int kYear = 360;  // days
 constexpr int kMonth = 30;
 constexpr int kWeek = 7;
 
-enum Resource { Food, Water, Energy, Materials, Goods, kResources };
-inline constexpr std::array<const char*, kResources> kResourceNames{
-    "food", "water", "energy", "materials", "goods"};
+// Housing is not a stock. It stands for homes as the target of a building project.
+enum Resource { Food, Water, Energy, Materials, Goods, kResources, Housing = kResources };
+constexpr int kTargets = kResources + 1;  // what can be built: a site per resource, or a home
+inline constexpr std::array<const char*, kTargets> kResourceNames{
+    "food", "water", "energy", "materials", "goods", "housing"};
+constexpr int kBuilder = kResources;      // the occupation of builders
+inline constexpr std::array<const char*, kTargets> kJobNames{
+    "food", "water", "energy", "materials", "goods", "construction"};
 
 inline Qty units(double u) { return static_cast<Qty>(u * kUnit); }
 inline Money coins(double c) { return static_cast<Money>(c * kCoin); }
@@ -33,7 +38,7 @@ struct Account {
     Money money = 0;
 };
 
-enum class PartyKind : std::uint8_t { Nature, Citizen, Site, Store };
+enum class PartyKind : std::uint8_t { Nature, Citizen, Site, Store, Home, Bank };
 struct Party {
     PartyKind kind = PartyKind::Nature;
     int id = -1;

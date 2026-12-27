@@ -29,11 +29,21 @@ struct Rules {
     double targetStockDays = 20;     // stock a business wants to hold
     double expansion = 1.0;          // extra output wanted, as a multiple of the profit margin
 
+    // Credit, rent and tax.
+    double reserveRatio = 0.20;      // part of deposits a bank must keep as cash
+    double startRate = 0.05;         // yearly loan interest at the start
+    double maxLoanShare = 0.60;      // part of a project that a loan can pay
+    int loanYears = 10;
+    double rentStep = 0.04;          // rent change per four weeks
+    double taxRate = 0;              // part of wages, profits and rents; pays support for the poor
+
     // Planning institutions.
     int planPeriodDays = 28;         // time between two plans
     double planReportNoise = 0.10;   // error in reported productivity, plus or minus
     double planReserveDays = 30;     // central store the plan aims at
     double planMaxGoodsPerDay = 0.5; // goods target per person per day
+    double planBuildShare = 0.10;    // most of the workforce that may build
+    double planFullShare = 0.85;     // use of a sector's capacity at which the plan adds a site
 };
 
 // Physical and human constants. Always identical in both worlds.
@@ -58,6 +68,7 @@ struct Params {
     }};
     std::array<int, kResources> sitesPer100{8, 3, 2, 3, 5};
     std::array<int, kResources> siteCapacity{8, 6, 6, 8, 10};  // workers
+    double handMining = 0.25;        // part of a mine's output that is possible without energy
     // Gathering from nature, for adults whose pantry is nearly empty. People with
     // a job only have one day in seven for it.
     double gatherFood = 1.5;         // most a healthy adult finds per day
@@ -65,6 +76,25 @@ struct Params {
     double wildFoodPerCell = 0.03;   // what one land cell offers per day
     double foodSpoilPerWeek = 0.02;
     double mineDeposit = 1'000'000;    // units of ore under each mine
+
+    // Building. A project needs all three; work and inputs are used in proportion.
+    double siteLabor = 400;          // effective worker-days
+    double siteMaterials = 200;
+    double siteGoods = 60;
+    double homeLabor = 60;
+    double homeMaterials = 40;
+    double homeGoods = 10;
+    int homePlaces = 4;              // people a home has room for
+    int siteBuilders = 8;            // most builders per project
+    int homeBuilders = 4;
+
+    // Wear per year, and the goods that bring a ruin back to new.
+    double siteWear = 0.10;
+    double homeWear = 0.03;
+    double siteRepairGoods = 60;
+    double homeRepairGoods = 12;
+
+    double theftChance = 0.10;       // per week, for a worker without any scruples
     double initialStockDays = 30;    // starting stock, in days of basic need
 
     double coinsPerAdult = 120;      // starting money where money is used

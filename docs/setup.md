@@ -18,6 +18,7 @@ Tested on Windows with clang 21 (LLVM-MinGW).
 ```
 out/clover run   --years 100 --seed 1                # table on the screen
 out/clover batch --years 50 --runs 20 --out b.json   # mean, median, sd, min, max
+out/clover sensitivity --years 50 --runs 10         # change one assumption at a time
 out/clover serve --web web/dist                      # dashboard on http://127.0.0.1:8130
 ```
 
@@ -27,8 +28,10 @@ out/clover serve --web web/dist                      # dashboard on http://127.0
 | `--seed N` | First random seed |
 | `--years N` | Length of the run |
 | `--population N` | People per world at the start, 20 to 20,000 |
-| `--out FILE` | Write the result as JSON (`run`, `batch`) |
-| `--runs N`, `--threads N` | Number of seeds and threads (`batch`) |
+| `--out FILE` | Write the result as JSON (`run`, `batch`, `sensitivity`) |
+| `--runs N`, `--threads N` | Number of seeds and threads (`batch`, `sensitivity`) |
+| `--step X` | Size of the change, 0.25 by default: each value × 0.75 and × 1.25 (`sensitivity`) |
+| `--only NAME` | One setting, for example `params.birthChance` or `rules.taxRate` (`sensitivity`) |
 | `--port N`, `--web DIR` | Port and dashboard folder (`serve`) |
 
 ## Experiment file
@@ -50,8 +53,9 @@ out/clover serve --web web/dist                      # dashboard on http://127.0
 - `params` holds the physical and human constants. They apply to all worlds.
 - Each world starts from a preset and can change its rules.
 - `engine/include/civ/config.hpp` lists every field with its default. [math.md](math.md) shows where the values act.
+- `taxRate` works only in a world with a market. It is 0 by default.
 - `ownership` + `allocation` must be `private` + `market` or `collective` + `plan`. Other pairs are refused.
 
 ## Compare fairly
 
-Never compare the systems with one run. Use `batch`, then change the assumptions in [architecture.md](architecture.md) and check whether the result stays.
+Never compare the systems with one run. Use `batch`, then `sensitivity`, and check whether the result stays. `sensitivity` changes one value at a time, so it does not find effects that need two changes. It skips values that are 0. Read also the assumptions in [architecture.md](architecture.md).

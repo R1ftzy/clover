@@ -1,6 +1,6 @@
 # Roadmap
 
-## Milestone 1: foundation (runs; calibration open)
+## Milestone 1: foundation (done)
 
 - [x] C++ engine, two worlds, 100 citizens each, seeded
 - [x] Food, water, energy, materials, goods with input requirements
@@ -11,17 +11,39 @@
 - [x] CLI, batch over seeds, HTTP API, basic dashboard
 - [x] Build and 21 tests pass on Windows with clang 21
 - [x] Dashboard checked in Edge
-- [ ] Calibration. 20 seeds, 100 years: the market world is empty at the end in 5 runs, the planned world in 0 runs.
+- [x] The market world no longer dies out: 0 of 20 seeds in 100 years (5 of 20 at the end of milestone 1)
 
-Do not read that as a result about the two systems. Known limits:
+## Milestone 2: economic depth (done)
 
-- No new sites can be built. When the population passes about 250 to 300, all sites are full. In the market world wages then fall without end, prices reach the smallest value the engine allows, and the owners hold most money. Investment (milestone 2) is the missing answer.
-- The planner solves its staffing problem exactly and nobody lies to it, so the planned world has fewer ways to fail.
-- No parameter sensitivity runs yet.
+- [x] New sites and homes from labor, materials and goods (investors or the plan)
+- [x] Wear and repair
+- [x] Rent, purchase, eviction (market) and a housing list (plan)
+- [x] Bank: savings, loans, default, foreclosure, failure
+- [x] Taxes with support for the poor and equal payments (off by default)
+- [x] Theft from work and barter
+- [x] `clover sensitivity`
+- [x] 30 tests pass on Windows; no accounting error in any run
 
-## Milestone 2: economic depth
+Means of the last year, 20 seeds (standard deviation in brackets). "Tax" is the market world with a tax of 20 %. "Easy credit" has a reserve of 2 % and loans up to 95 %.
 
-Housing market and allocation, building new sites (investment), infrastructure wear, taxes, banks and credit, black markets, parameter sensitivity runs.
+| | Market, 100 years | Plan, 100 years | Market, 50 years | Market + tax, 50 years | Market + easy credit, 50 years |
+|---|---|---|---|---|---|
+| Population | 739 (84) | 851 (75) | 281 (24) | 287 (44) | 255 (53) |
+| Real output per person | 1.75 (0.09) | 2.05 (0.06) | 1.73 (0.07) | 1.73 (0.07) | 1.75 (0.09) |
+| Food insecurity | 19 % (9) | 0 % | 16 % (8) | 4 % (3) | 13 % (10) |
+| Consumption Gini | 0.35 (0.02) | 0.01 (0.00) | 0.30 (0.03) | 0.25 (0.02) | 0.29 (0.06) |
+| Happiness | 0.81 (0.02) | 0.90 (0.00) | 0.83 (0.02) | 0.85 (0.01) | 0.84 (0.03) |
+| Hunger deaths, whole run | 3.6 | 0.7 | 2.5 | 2.7 | 10.1 |
+
+Sensitivity: 103 changes of ±25 %, one at a time, 10 seeds, 50 years. No world died out. The order of the two worlds never changed for output, food insecurity, inequality and happiness. It changed for population in 7 cases.
+
+Do not read this as a result about the two systems. The gap comes from the rules we wrote, and the test changes numbers, not rules. Known limits:
+
+- The planner solves its staffing problem exactly, gets honest reports and builds before a shortage. Milestone 4 adds false reports and corruption.
+- Businesses do not forecast. The market is very sensitive to food productivity and to the stock that businesses hold.
+- Credit does little by default: the interest rate stays at its lower limit of 1 %, and banks almost never fail.
+- The quantity of money is fixed, so prices and wages in coins fall as the population grows.
+- The sensitivity test changes one value at a time and skips values that are 0, such as the tax rate.
 
 ## Milestone 3: citizen intelligence
 

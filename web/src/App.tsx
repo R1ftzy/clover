@@ -6,7 +6,7 @@ import { MapView } from './MapView'
 
 const speeds: [string, number][] = [['1 month/s', 30], ['1 year/s', 360], ['10 years/s', 3600]]
 const charts = ['population', 'real_gdp_per_capita', 'food_insecurity', 'unemployment', 'wealth_gini', 'consumption_gini',
-  'happiness', 'motivation', 'food_stock_days']
+  'happiness', 'homeless', 'investment', 'workplaces', 'condition', 'theft']
 
 export function App() {
   const [state, setState] = useState<State | null>(null)

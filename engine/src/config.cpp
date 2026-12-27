@@ -35,11 +35,22 @@ std::string validate(const ExperimentConfig& c) {
             if (x < 0) return "inputs must not be negative";
     }
     for (double x : {p.foodNeed, p.waterNeed, p.energyNeed, p.childShare, p.initialStockDays, p.mineDeposit,
-                     p.coinsPerAdult, p.coinsPerSite, p.gatherFood, p.gatherWater, p.wildFoodPerCell})
+                     p.coinsPerAdult, p.coinsPerSite, p.gatherFood, p.gatherWater, p.wildFoodPerCell, p.siteRepairGoods, p.homeRepairGoods})
         if (x < 0) return "needs, stocks and money must not be negative";
-    for (double x : {p.foodSpoilPerWeek, p.marriageChance, p.birthChance, p.illnessChance})
+    for (double x : {p.handMining, p.foodSpoilPerWeek, p.marriageChance, p.birthChance, p.illnessChance, p.siteWear, p.homeWear, p.theftChance})
         if (x < 0 || x > 1) return "a rate or chance must be 0 to 1";
+    for (double x : {p.siteLabor, p.siteMaterials, p.siteGoods, p.homeLabor, p.homeMaterials, p.homeGoods})
+        if (x <= 0) return "building costs must be above 0";
+    if (p.homePlaces < 1 || p.siteBuilders < 1 || p.homeBuilders < 1) return "homes need places and projects need builders";
     for (const Rules& r : c.worlds) {
+        if (r.taxRate < 0 || r.taxRate >= 1) return r.name + ": taxRate must be 0 to below 1";
+        if (r.taxRate > 0 && r.allocation == Allocation::Plan) return r.name + ": a planned world has no money to tax";
+        if (r.reserveRatio < 0 || r.reserveRatio > 1 || r.maxLoanShare < 0 || r.maxLoanShare > 0.95)
+            return r.name + ": reserveRatio must be 0 to 1 and maxLoanShare 0 to 0.95";
+        if (r.startRate <= 0 || r.startRate > 0.25 || r.loanYears < 1 || r.rentStep <= 0 || r.rentStep >= 0.5)
+            return r.name + ": check startRate (0 to 0.25), loanYears (1 or more) and rentStep (0 to 0.5)";
+        if (r.planBuildShare < 0 || r.planBuildShare > 1 || r.planFullShare <= 0 || r.planFullShare > 1)
+            return r.name + ": planBuildShare and planFullShare must be 0 to 1";
         if ((r.ownership == Ownership::Private) != (r.allocation == Allocation::Market))
             return r.name + ": hybrid systems are not implemented yet; use private + market or collective + plan";
         if (r.planPeriodDays < 7) return r.name + ": planPeriodDays must be 7 or more";

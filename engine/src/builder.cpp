@@ -188,11 +188,35 @@ void WorldBuilder::stocks(World& w) {
     }
 }
 
+void WorldBuilder::homes(World& w) {
+    // Families get a home each; people who live alone share with one other.
+    int open = -1;
+    for (const Household& h : w.households()) {
+        const bool alone = h.members.size() == 1;
+        int id = alone ? open : -1;
+        if (id < 0) {
+            Home home;
+            id = home.id = static_cast<int>(w.homes.size());
+            home.cell = w.citizens[h.leader].home;
+            home.places = w.params.homePlaces;
+            w.homes.push_back(home);
+            if (alone) open = id;
+        } else {
+            open = -1;
+        }
+        for (int m : h.members) {
+            w.citizens[m].dwelling = id;
+            w.citizens[m].home = w.homes[id].cell;
+        }
+    }
+}
+
 void WorldBuilder::build(World& w, std::uint64_t seed) {
     Rng rng(seed, 1);
     land(w, rng);
     places(w, rng);
     people(w, rng);
+    homes(w);
     stocks(w);
 }
 

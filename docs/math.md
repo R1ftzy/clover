@@ -15,7 +15,9 @@ $$\text{initial}_r + \text{produced}_r - \text{input}_r - \text{consumed}_r - \t
 
 $$\sum_{\text{accounts}} \text{money} = \text{constant}, \qquad \text{every stock and balance} \ge 0$$
 
-`World::audit()` checks these equations exactly, without a tolerance. Gathered food and water count as produced.
+$$\text{bank deposits} = \sum_{\text{citizens}} \text{savings}, \qquad \text{bank loans} = \sum_{\text{sites, homes}} \text{debt}$$
+
+`World::audit()` checks these equations exactly, without a tolerance. Gathered food and water count as produced. Materials and goods used for building and repair count as input. A loan moves coins that the bank already holds; it creates no money.
 
 ## 2. Random numbers
 
@@ -39,7 +41,7 @@ Resources: food, water, energy, materials, goods.
 | Materials | 6 | 0.2 energy | 3 | 8 |
 | Goods | 3 | 0.5 energy, 1.0 materials | 5 | 10 |
 
-The number of sites is fixed at the start. Each mine holds 1,000,000 units of ore.
+These are the sites at the start. Section 8 shows how new ones are built. Each mine holds 1,000,000 units of ore.
 
 Labor at site $s$ is the sum over the workers who are not ill:
 
@@ -51,11 +53,13 @@ $$L_s = \sum_{c} e_c \, k_c \, d_{c,s}$$
 | Skill | $k = (0.7 + 0.6\,\text{education})(1 + 0.2\min(1, \text{days in this sector}/1080))$ |
 | Commute | $d = \max(0.6,\; 1 - 0.008\,\text{distance in cells})$ |
 
-Output uses fixed proportions (Leontief), where $Q_s$ is the land or ore quality:
+Output uses fixed proportions (Leontief), where $Q_s$ is the land or ore quality and $K_s$ is the condition of the site (section 8):
 
-$$Y_s = \min\left(L_s A_r Q_s,\; \min_i \frac{\text{stock}_i}{a_{r,i}},\; \text{ore left}\right)$$
+$$Y_s = \min\left(L_s A_r Q_s K_s,\; \min_i \frac{\text{stock}_i}{a_{r,i}},\; \text{ore left}\right)$$
 
 $Q_s$ is 0.8 to 1.2 for farms and 0.9 to 1.1 for other sites.
+
+**Mines by hand.** A mine without energy still makes $0.25\,L_s A_r Q_s K_s$. Energy needs materials and mines need energy, so without this rule a world that runs out of both could never start again.
 
 The manager estimates output per worker, before input limits, with a moving average: $\hat y \mathrel{+}= 0.05\,(\text{output per present worker} - \hat y)$.
 
@@ -67,7 +71,9 @@ If a pantry cannot cover the whole household, everybody in it gets the same part
 
 **Goods.** A household uses 1/20 of its goods stock per day. With $g$ goods per need share:
 
-$$\text{comfort} \mathrel{+}= \frac{1}{60}\left(0.7\,\frac{g}{g+0.2} + 0.3\,m_{\text{energy}} - \text{comfort}\right)$$
+$$\text{comfort} \mathrel{+}= \frac{1}{60}\left(0.5\,\frac{g}{g+0.2} + 0.2\,m_{\text{energy}} + 0.3\,\text{space} - \text{comfort}\right)$$
+
+Space is defined in section 8. It is 0 for a homeless person.
 
 **Daily change of the body:**
 
@@ -75,7 +81,7 @@ $$\text{nutrition} \mathrel{+}= \frac{m_{\text{food}} - \text{nutrition}}{20}, \
 
 With $f = \min(\text{nutrition}, \text{hydration})$ and age in years:
 
-$$\text{health} \mathrel{+}= \frac{1}{40}\left((0.2 + 0.8f)\,\Big[1 - \tfrac{\text{age}-50}{100}\Big]_{0.5}^{1} \cdot i \;-\; \text{health}\right)$$
+$$\text{health} \mathrel{+}= \frac{1}{40}\left((0.2 + 0.8f)\,\Big[1 - \tfrac{\text{age}-50}{100}\Big]_{0.5}^{1} \cdot i \cdot (0.85 + 0.15\,\text{space}) \;-\; \text{health}\right)$$
 
 $i$ is 0.6 during an illness and 1 otherwise. An illness starts with a daily chance of $(2 - \text{health})/720$ and lasts 5 to 29 days.
 
@@ -135,19 +141,53 @@ Each trait of a child is half the mean of the parents and half a new random trai
 
 **Gifts.** Each week, a person with less than 3 days of food or water asks family first, then friends. A donor keeps 5 days for their own household. The donor agrees with a chance of altruism, plus 0.4 for family.
 
-## 8. Market
+## 8. Building, wear and homes
+
+All of this is the same in both worlds. The economies only decide what to build and who lives where.
+
+**Projects.** A project turns labor and goods into a new site or a home. The three inputs are used in proportion to progress.
+
+| Target | Labor (effective worker-days) | Materials | Goods | Most builders |
+|---|---|---|---|---|
+| Site | 400 | 200 | 60 | 8 |
+| Home for 4 people | 60 | 40 | 10 | 4 |
+
+$$\Delta\text{progress} = \min\left(\frac{L}{\text{labor}},\; \frac{\text{materials at the project}}{\text{materials needed}},\; \frac{\text{goods at the project}}{\text{goods needed}},\; 1 - \text{progress}\right)$$
+
+The place is the best of 120 random suitable cells near a town: fertility (farms only) minus 0.008 per cell of distance. Mines need hills, farms need plain or forest.
+
+**Wear.** Condition $K$ goes from 1 (new) to 0.05 (ruin). Each year a site loses 0.10, or 0.05 without workers, and a home loses 0.03. Repair uses goods: 60 goods bring a site, and 12 goods a home, from 0 to 1.
+
+**Space.** For a person in a home with $n$ residents:
+
+$$\text{space} = \min\left(1,\; \frac{\text{places} \cdot \min(1, K + 0.2)}{n}\right)$$
+
+**Theft from work.** Each week, a worker takes one day of their output home with this chance. Mines are excluded.
+
+$$P = 0.10\,(1 - \text{altruism})(1 - \text{trust})\big(1 + 2(1 - f)\big)$$
+
+## 9. Market
 
 This section runs once a week. $C_r = \sum_i a_{r,i}\,P_i$ is the input cost at mean market prices $P_i$. The margin of a business with price $p$ and wage $w$ is:
 
 $$\mu = p - C_r - \frac{w}{\hat y}$$
 
+A mine compares this cost with work by hand, $w/(0.25\,\hat y)$, and uses the cheaper way.
+
 **Demand.** $\hat D \mathrel{+}= 0.25\,(D - \hat D)$, where $D$ is (sold + unmet) per day. $u$ is the unmet share of that demand. Stock cover is $T = \text{stock}/\hat D$, and the target $T^*$ is 20 days.
 
 **Price.**
 
-$$\delta = 0.03\left[\frac{T^* - T}{T^*}\right]_{-3}^{1}, \qquad p \mathrel{\times}= \begin{cases} 1 + \max(\delta, 0) + 0.27\,u & u > 0 \\ 1 & \delta < 0,\ \mu \le 0,\ T < 3T^* \\ 1 + \delta & \text{otherwise} \end{cases}$$
+$$\delta = 0.03\left[\frac{T^* - T}{T^*}\right]_{-3}^{1}, \qquad p \mathrel{\times}= \begin{cases} 1 + \max(\delta, 0) + 0.27\,u & u > 0 \\ 1 - 0.03 & u > 0,\ D < 0.1\,\hat y \\ 1 + \max(\delta, 0.27\,(T^* - T)/T^*) & \mu \le 0,\ T < T^* \\ 1 & \delta < 0,\ \mu \le 0,\ T < 3T^* \\ 1 + \delta & \text{otherwise} \end{cases}$$
 
-The factor 0.27 is price step × (urgency − 1) = 0.03 × 9. A price cannot exceed all the money in the world. If no business in a sector is open, its reference price rises by 2 % per week.
+The factor 0.27 is price step × (urgency − 1) = 0.03 × 9. The lines are:
+
+1. Buyers find empty shops, so the price rises.
+2. The price has driven nearly all buyers away, so it falls. This line goes before line 1.
+3. Stock runs out but production would lose money, so the price moves up to the cost.
+4. A business does not sell below cost unless its stock is very large.
+
+A price cannot exceed all the money in the world. If no business in a sector is open, its reference price rises by 30 % per week while people with money look for the product, and falls by 3 % otherwise.
 
 **Wage**, with $v$ = empty jobs / wanted jobs:
 
@@ -159,7 +199,7 @@ $$O = \max\left(0,\; \hat D\,\Big(1 + [\mu/p]_0^1\Big) + \frac{T^*\hat D - \text
 
 $n$ is also limited to the staff that two weeks of cash can pay. A business with a loss and more than 10 days of stock cuts one worker.
 
-**Owner.** The buffer $B$ is 30 days of wages and inputs. The owner takes half of the cash above $B$. If cash falls below $B/3$ and $\mu > 0$, the owner puts in up to a third of their own money. A business without workers for 8 weeks closes.
+**Owner.** The buffer $B$ is 30 days of wages and inputs. The owner takes half of the cash above $B$. If cash falls below $B/3$ and $\mu > 0$, the owner puts in up to a third of their own money. A business without workers and sales for 8 weeks closes.
 
 **Workers.** $b$ is the price of one day of basic needs and $S$ is savings in days of $b$.
 
@@ -168,13 +208,40 @@ $n$ is also limited to the staff that two weeks of cash can pay. A business with
 - A person with a job looks around with a weekly chance of $0.05 + 0.15\,\text{ambition}$ and moves for more than 1.1 times the current wage.
 - People stop work with savings of more than 10 years, or 1 year from age 65. Everybody stops at 75.
 
-**Shopping.** Partners first share their money equally. Buyers come in random order and buy from the cheapest seller upward: water, food, then energy, up to 14 days of need. The weekly budget for goods is money × $7/(60 + 240\,\text{patience})$. Businesses buy inputs for 14 days.
+**Shopping.** Partners first share their cash and savings equally. Buyers come in random order and buy from the cheapest seller upward: water, food, then energy, up to 14 days of need. The weekly budget for goods is money × $7/(60 + 240\,\text{patience})$. Businesses buy inputs for 14 days.
 
 **New businesses.** Every fourth week, each closed site with a positive expected margin can find a founder. The capital is 60 days of wages for one worker and 60 days of inputs for two. A founder needs 1.5 times that capital and acts with a chance of $\text{risk} \cdot \text{ambition}$.
 
+**Bank.** There is one bank. People keep cash for three weeks of basic needs and rent, plus their weekly budget for goods. Cash above 1.5 times that goes to the bank. The savings part of $S$ and of all budgets includes deposits.
+
+- A loan is possible while cash after the loan is at least 20 % of the deposits.
+- A loan runs 10 years with 13 payments a year. With debt $B$, yearly rate $\rho$ and $k$ payments left, a payment is $B/k + B\rho \cdot 28/360$.
+- After 3 missed payments in a row, the bank takes the property. It sells it to the richest adult for at most half the building value, and writes off the rest.
+- The rate starts at 5 %. Every four weeks it rises by a tenth when cash is below 30 % of the deposits, and falls by a twentieth when it is above 50 %. The limits are 1 % and 25 %.
+- Savers get half the loan rate on the lent part of the deposits. They also get a quarter of the bank's own capital above 10 % of the deposits.
+- If cash + loans < deposits, the bank has failed. Every saver loses the same share, so that both sides are equal again.
+
+**Rent and homes.** Every four weeks:
+
+- At the start, a family owns its home with a chance of 50 %. A business owner owns the others.
+- Rent is per person. It rises by 4 % if the home is full and some family that could pay found nothing. It falls by 4 % if the home is half empty or the rent came late.
+- A family that cannot pay 3 times in a row is evicted. Close family takes people in, up to twice the places of the home.
+- A family looks for a home when it is homeless or crowded. A family that lives with relatives looks with a chance of 10 %. It pays at most 40 % of its wages plus 1/24 of its savings, and takes the lowest sum of rent and commuting cost.
+- A tenant family buys its home with a chance of 5 % if it can pay. The price is the larger of the building value and 8 years of rent. A loan can cover 60 % of it, if the payment is below 35 % of the wages.
+
+**Investment.** Every four weeks, for each kind of site and for homes, investors compare the yearly return with the cost of the project (at market prices, plus 15 %):
+
+$$\frac{\text{yearly profit}}{\text{cost}} \ge \rho + 0.05 + 0.25\,(1 - \text{risk})$$
+
+- The yearly profit of a site is its margin at market prices, with 70 % of its workers. That of a home is its full rent less 10 %.
+- Site projects start only when no site of the sector is closed and 80 % of the jobs are filled.
+- An investor puts in up to 60 % of their own money and at least 40 % of the cost. A loan pays the rest. The chance to act is $0.2 + 0.6\,\text{ambition}$.
+
+**Tax.** The rate is 0 by default. A tax takes that share of wages, profits and rents. The treasury first pays adults who cannot afford two weeks of basic needs, up to that amount. What is left above a quarter of that amount per adult goes to all adults in equal parts.
+
 **Start.** Each adult gets 120 coins and each site 600. A random 15 % of the adults own the sites. The first wage is 2.5.
 
-## 9. Plan
+## 10. Plan
 
 There is no money. Site output goes to the common store every week.
 
@@ -189,12 +256,21 @@ $$F_i = H_i + g\,[i = \text{goods}] + \sum_r a_{r,i} X_r, \qquad X_r = \max\left
 
 The staff per sector is $n_r = X_r/\tilde y_r$. The planner finds the largest $g$, up to 0.5 per need share per day, with $\sum_r n_r \le$ workforce. It uses bisection (30 steps).
 
-**Assignment.** Scarce labor goes to water, food, energy, materials and goods, in this order. Workers who know the sector go first. People work until 65. A person with a motivation below 0.25 does not take part.
+**Building.** Inputs for projects and repairs are part of the flow above, spread over 60 days. At most 10 % of the workforce plus 2 people build. The plan starts:
 
-**Rations.** Each household gets water, food and energy up to 14 days of need. If the store holds less, everybody gets the same part of what they lack. One quarter of the goods in the store is handed out each week, by need share. Sites get inputs for 14 days after that.
+- a new site when a sector needs more than 85 % of its capacity;
+- a new home when there are fewer than 1.15 places per person.
 
-## 10. Inheritance
+**Housing list.** Every plan, homeless families come first, then crowded ones, each by waiting time. A family gets the home with the most room. If nothing fits, a homeless family moves in with others, up to twice the places. There is no rent.
+
+**Assignment.** Scarce labor goes to water, food, building, energy, materials and goods, in this order. Workers who know the sector go first. People work until 65. A person with a motivation below 0.25 does not take part.
+
+**Rations.** Each household gets water, food and energy up to 14 days of need. If the store holds less, everybody gets the same part of what they lack. One quarter of the goods in the store is handed out each week, by need share. Sites get inputs for 14 days after that. Projects and repairs get at most half of what is left.
+
+**Barter.** People swap rations in random pairs each week. One more unit of resource $r$ is worth $v_r = \text{base price}_r/(2 + \text{days in stock})$ to a person; for goods this is multiplied by $0.5 + \text{ambition}$. Two people trade when the product of both gains is above 1.5. The rate is the geometric mean of what both would accept, and each gives at most a fifth of their stock.
+
+## 11. Inheritance
 
 - Household goods go to the family in both worlds.
-- **Market:** money is split equally between the partner and the children, or the parents if there are none. Businesses are handed out in turn. Without family, the money is split between all adults, and the longest-serving worker takes the business.
+- **Market:** money is split equally between the partner and the children, or the parents if there are none. Savings go the same way. Businesses and homes are handed out in turn, with their debts. Without family, the money is split between all adults, and the longest-serving worker takes the business.
 - **Plan:** there is no money or business to inherit.

@@ -19,6 +19,8 @@ namespace {
 const char* kUsage =
     "clover run    [options]                 one run, a table on the screen\n"
     "clover batch  [options] [--runs 20]     many seeds, mean / median / sd / min / max\n"
+    "clover sensitivity [options] [--runs 10] [--step 0.25] [--only params.birthChance]\n"
+    "                                        change one assumption at a time\n"
     "clover serve  [options] [--port 8130] [--web DIR]\n"
     "options: --config FILE  --seed N  --years N  --population N  --out FILE  --threads N\n";
 
@@ -35,7 +37,7 @@ int run(const ExperimentConfig& c, const std::string& out) {
     for (int d = 0; d < c.days; ++d) sim.step();
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     static constexpr Metric shown[] = {Population, HungerDeaths, RealGdpPerCapita, Unemployment, FoodStockDays, FoodInsecurity,
-                                       WealthGini, ConsumptionGini, Happiness, Motivation, FoodPrice, MeanWage, OpenSites};
+                                       WealthGini, ConsumptionGini, Happiness, Motivation, FoodPrice, MeanWage, OpenSites, Homeless, Investment, Condition, Debt};
     json worlds = json::array();
     bool ok = true;
     for (const World& w : sim.worlds) {
@@ -86,18 +88,40 @@ int batch(const ExperimentConfig& c, int runs, int threads, const std::string& o
     if (!out.empty()) save(out, r);
     return bad ? 1 : 0;
 }
+
+int sensitivity(const ExperimentConfig& c, int runs, int threads, double step, const std::string& only, const std::string& out) {
+    const json r = runSensitivity(c, runs, threads, step, only);
+    static constexpr const char* shown[] = {"population", "real_gdp_per_capita", "food_insecurity", "wealth_gini", "happiness", "homeless"};
+    int bad = 0;
+    std::printf("%d runs of %d years for each case. Means of the last year.\n", runs, c.days / kYear);
+    for (size_t w = 0; w < c.worlds.size(); ++w) {
+        std::printf("\n%-32s %7s %7s", c.worlds[w].name.c_str(), "factor", "extinct");
+        for (const char* k : shown) std::printf(" %10.10s", k);
+        std::printf("\n");
+        for (const json& row : r["cases"]) {
+            const json& v = row["worlds"][w];
+            std::printf("%-32s %7.2f %7d", row["name"].get<std::string>().c_str(), row["factor"].get<double>(), v["extinctRuns"].get<int>());
+            for (const char* k : shown) std::printf(" %10.3f", v[k]["mean"].is_null() ? 0.0 : v[k]["mean"].get<double>());
+            std::printf("\n");
+            bad += v["auditFailures"].get<int>();
+        }
+    }
+    std::printf("\ncases that the limits refuse: %d, audit failures: %d\n", static_cast<int>(r["skipped"].size()), bad);
+    if (!out.empty()) save(out, r);
+    return bad ? 1 : 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
         const std::string mode = argc > 1 ? argv[1] : "";
-        if (mode != "run" && mode != "batch" && mode != "serve") {
+        if (mode != "run" && mode != "batch" && mode != "serve" && mode != "sensitivity") {
             std::fputs(kUsage, stderr);
             return 2;
         }
         std::map<std::string, std::string> opt;
         static const std::vector<std::string> known{"--config", "--seed", "--years", "--population", "--out",
-                                                    "--threads", "--runs", "--port", "--web"};
+                                                    "--threads", "--runs", "--port", "--web", "--step", "--only"};
         for (int i = 2; i < argc; i += 2) {
             if (std::find(known.begin(), known.end(), argv[i]) == known.end() || i + 1 >= argc)
                 throw std::invalid_argument(std::string("unknown option or missing value: ") + argv[i]);
@@ -120,6 +144,9 @@ int main(int argc, char** argv) {
         if (mode == "run") return run(c, opt["--out"]);
         if (mode == "serve") return serve(c, opt["--web"], number("--port", 8130));
         const int cores = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+        if (mode == "sensitivity")
+            return sensitivity(c, number("--runs", 10), number("--threads", cores), opt.count("--step") ? std::stod(opt["--step"]) : 0.25,
+                               opt["--only"], opt["--out"]);
         return batch(c, number("--runs", 20), number("--threads", cores), opt["--out"]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());

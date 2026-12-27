@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { WorldMap, WorldState } from './api'
 
-const letters: Record<string, string> = { food: 'F', water: 'W', energy: 'E', materials: 'M', goods: 'G' }
+const letters: Record<string, string> = { food: 'F', water: 'W', energy: 'E', materials: 'M', goods: 'G', housing: 'H' }
 
 export function MapView({ map, world, color }: { map: WorldMap; world: WorldState; color: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -39,17 +39,18 @@ export function MapView({ map, world, color }: { map: WorldMap; world: WorldStat
       g.fillRect((cell % map.width) * size + 0.5, Math.floor(cell / map.width) * size + 0.5, size - 1, size - 1)
     }
     g.globalAlpha = 1
-    // Production sites: a letter for the product; solid means people work there.
+    // Sites: a letter for the product; solid means people work there, dashed means under construction.
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.font = `600 ${Math.max(8, size * 0.95)}px ${css.fontFamily}`
-    for (const place of map.sites) {
+    for (const place of world.sites) {
       const x = (place.cell % map.width) * size, y = Math.floor(place.cell / map.width) * size
-      const busy = (world.sites[place.id]?.workers ?? 0) > 0
+      const busy = place.workers > 0 && !place.building
       g.fillStyle = busy ? ink : panel
       g.fillRect(x - 1, y - 1, size + 2, size + 2)
       g.strokeStyle = ink
       g.lineWidth = 1
+      g.setLineDash(place.building ? [2, 2] : [])
       g.strokeRect(x - 0.5, y - 0.5, size + 1, size + 1)
       g.fillStyle = busy ? panel : ink
       g.fillText(letters[place.output]!, x + size / 2, y + size / 2 + 0.5)
@@ -61,14 +62,15 @@ export function MapView({ map, world, color }: { map: WorldMap; world: WorldStat
     const x = Math.floor((e.clientX - box.left) / size), y = Math.floor((e.clientY - box.top) / size)
     setHover(y * map.width + x)
   }
-  const place = hover === null ? undefined : map.sites.find((s) => s.cell === hover)
-  const site = place && world.sites[place.id]
+  const site = hover === null ? undefined : world.sites.find((s) => s.cell === hover)
   const people = hover === null ? 0 : (world.homes.find(([cell]) => cell === hover)?.[1] ?? 0)
-  const text = site
-    ? `Site ${site.id}, ${site.output}: ${site.workers} of ${site.capacity} workers, stock ${site.stock.toFixed(0)}` +
+  const text = site?.building
+    ? `Building ${site.output}: ${(site.progress * 100).toFixed(0)} % done, ${site.workers} builders`
+    : site
+    ? `Site ${site.id}, ${site.output}: ${site.workers} of ${site.capacity} workers, stock ${site.stock.toFixed(0)}, condition ${(site.condition * 100).toFixed(0)} %` +
       (world.market ? `, price ${site.price.toFixed(2)}, wage ${site.wage.toFixed(2)}, ${site.open ? 'open' : 'closed'}` : '')
     : people ? `${people} people live here`
-    : 'F farm, W water, E energy, M mine, G factory. Outlined: nobody works there.'
+    : 'F farm, W water, E energy, M mine, G factory, H home. Outlined: nobody works there. Dashed: under construction.'
   return (
     <div>
       <canvas ref={canvas} className="block w-full" style={{ aspectRatio: `${map.width} / ${map.height}` }}

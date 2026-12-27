@@ -12,7 +12,9 @@ enum Metric {
     Population, Births, Deaths, HungerDeaths, InfantDeaths, AgeAtDeath,
     RealGdp, RealGdpPerCapita, Productivity, Unemployment, FoodStockDays, FoodInsecurity,
     MedianWealth, WealthGini, ConsumptionGini, Happiness, Health, Motivation,
-    FoodPrice, MeanWage, OpenSites, kMetrics
+    FoodPrice, MeanWage, OpenSites,
+    Workplaces, Condition, Investment, Homeless, PlacesPerPerson, Rent, InterestRate, Debt, BankFailures,
+    InformalTrade, Theft, kMetrics
 };
 
 struct MetricInfo {

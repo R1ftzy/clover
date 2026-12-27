@@ -59,12 +59,27 @@ void fields(Io& io, Params& p) {
     io("wildFoodPerCell", p.wildFoodPerCell);
     io("foodSpoilPerWeek", p.foodSpoilPerWeek);
     io("mineDeposit", p.mineDeposit);
+    io("handMining", p.handMining);
     io("initialStockDays", p.initialStockDays);
     io("coinsPerAdult", p.coinsPerAdult);
     io("coinsPerSite", p.coinsPerSite);
     io("marriageChance", p.marriageChance);
     io("birthChance", p.birthChance);
     io("illnessChance", p.illnessChance);
+    io("siteLabor", p.siteLabor);
+    io("siteMaterials", p.siteMaterials);
+    io("siteGoods", p.siteGoods);
+    io("homeLabor", p.homeLabor);
+    io("homeMaterials", p.homeMaterials);
+    io("homeGoods", p.homeGoods);
+    io("homePlaces", p.homePlaces);
+    io("siteBuilders", p.siteBuilders);
+    io("homeBuilders", p.homeBuilders);
+    io("siteWear", p.siteWear);
+    io("homeWear", p.homeWear);
+    io("siteRepairGoods", p.siteRepairGoods);
+    io("homeRepairGoods", p.homeRepairGoods);
+    io("theftChance", p.theftChance);
 }
 
 template <class Io>
@@ -80,6 +95,14 @@ void fields(Io& io, Rules& r) {
     io("planReportNoise", r.planReportNoise);
     io("planReserveDays", r.planReserveDays);
     io("planMaxGoodsPerDay", r.planMaxGoodsPerDay);
+    io("reserveRatio", r.reserveRatio);
+    io("startRate", r.startRate);
+    io("maxLoanShare", r.maxLoanShare);
+    io("loanYears", r.loanYears);
+    io("rentStep", r.rentStep);
+    io("taxRate", r.taxRate);
+    io("planBuildShare", r.planBuildShare);
+    io("planFullShare", r.planFullShare);
 }
 
 template <class E>

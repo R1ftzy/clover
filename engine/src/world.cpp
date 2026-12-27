@@ -42,7 +42,9 @@ World::World(std::uint64_t seed, const Params& p, const Rules& r)
     };
     for (const Citizen& c : citizens) add(c.account);
     for (const Site& s : sites) add(s.account);
+    for (const Home& h : homes) add(h.account);
     add(store);
+    add(bank.account);
 }
 
 void World::step() {
@@ -52,7 +54,9 @@ void World::step() {
     mortality();
     births();
     if (day_ % kWeek == kWeek - 1) {
+        steal();
         economy_->weekly(*this);
+        maintain();
         mutualAid();
         spoil();
         updateMinds();
@@ -65,7 +69,8 @@ void World::step() {
             citizens[id].monthFoodNeed = 0;
         }
         monthProduced = monthInputs = {};
-        monthLabor = 0;
+        monthLabor = monthBuilt = monthStolen = monthBarter = 0;
+        monthBankFailures = 0;
         monthBirths = monthDeaths = monthHungerDeaths = monthInfantDeaths = 0;
     }
     ++day_;
@@ -94,8 +99,10 @@ double World::distance(int a, int b) const {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-double World::skill(const Citizen& c, Resource sector) const {
-    const double practice = c.occupation == sector ? std::min(1.0, c.experienceDays / 1080.0) : 0.0;
+double World::commute(const Citizen& c, int cell) const { return std::max(0.6, 1.0 - 0.008 * distance(c.home, cell)); }
+
+double World::skill(const Citizen& c, int job) const {
+    const double practice = c.occupation == job ? std::min(1.0, c.experienceDays / 1080.0) : 0.0;
     return (0.7 + 0.6 * c.education) * (1.0 + 0.2 * practice);
 }
 
@@ -109,29 +116,14 @@ void World::note(Citizen& c, std::string text) {
 
 void World::hire(Citizen& c, Site& s) {
     if (c.site >= 0) leaveJob(c, "left for another job");
-    if (c.occupation != s.output) {
-        c.occupation = s.output;
+    if (c.occupation != s.job()) {
+        c.occupation = s.job();
         c.experienceDays = 0;
     }
     c.site = s.id;
     c.joblessDays = 0;
     s.workers.push_back(c.id);
-    note(c, std::string("started work in ") + kResourceNames[s.output] + " at site " + std::to_string(s.id));
-    // Very long commutes cost work time, so people move near the job.
-    if (distance(c.home, s.cell) > 15) {
-        int best = c.home;
-        for (int i = 0; i < static_cast<int>(cells.size()); ++i)
-            if (cells[i].residential && distance(i, s.cell) + 1 < distance(best, s.cell)) best = i;
-        const bool partnerWorks = c.spouse >= 0 && citizens[c.spouse].site >= 0;
-        if (best != c.home && !partnerWorks) {
-            const int old = c.home;
-            c.home = best;
-            if (c.spouse >= 0) citizens[c.spouse].home = best;
-            for (int k : c.children)
-                if (citizens[k].alive && citizens[k].guardian >= 0 && citizens[k].home == old) citizens[k].home = best;
-            note(c, "moved closer to work");
-        }
-    }
+    note(c, std::string("started work in ") + kJobNames[s.job()] + " at site " + std::to_string(s.id));
 }
 
 void World::leaveJob(Citizen& c, const std::string& why) {
@@ -181,25 +173,31 @@ void World::trade(Account& buyer, Party buyerId, Site& seller, Resource r, Qty q
 void World::produce() {
     for (Site& s : sites) {
         if (!s.open || s.workers.empty()) continue;
+        if (s.building) {
+            construct(s);
+            continue;
+        }
         double labor = 0;
         int present = 0;
         for (int id : s.workers) {
             Citizen& c = citizens[id];
             if (c.sickUntil > day_) continue;
-            const double commute = std::max(0.6, 1.0 - 0.008 * distance(c.home, s.cell));
-            labor += effort(c) * skill(c, s.output) * commute;
+            labor += effort(c) * skill(c, s.output) * commute(c, s.cell);
             ++present;
             ++c.experienceDays;
         }
         if (!present) continue;
         monthLabor += present;
         s.weekLabor += present;
-        Qty out = units(labor * params.productivity[s.output] * s.quality);
+        Qty out = units(labor * params.productivity[s.output] * s.quality * s.condition);
         s.outputPerWorker += 0.05 * (toUnits(out) / present - s.outputPerWorker);
-        // Inputs and ore limit output (fixed proportions).
+        // Inputs and ore limit output (fixed proportions). A mine can also be worked by
+        // hand. Without that, a world with no energy and no materials could never restart.
+        const Qty byHand = s.output == Materials ? static_cast<Qty>(static_cast<double>(out) * params.handMining) : 0;
         const auto& need = params.inputs[s.output];
         for (int r = 0; r < kResources; ++r)
             if (need[r] > 0) out = std::min(out, static_cast<Qty>(s.account.stock[r] / need[r]));
+        out = std::max(out, byHand);
         if (s.deposit >= 0) out = std::min(out, s.deposit);
         if (out <= 0) continue;
         for (int r = 0; r < kResources; ++r) {
@@ -290,7 +288,7 @@ void World::eat() {
         c.nutrition += (met[Food] - c.nutrition) / 20;
         c.hydration += (met[Water] - c.hydration) / 4;
         const double g = toUnits(goods) / needShare(c);
-        c.comfort += (0.7 * g / (g + 0.2) + 0.3 * met[Energy] - c.comfort) / 60;
+        c.comfort += (0.5 * g / (g + 0.2) + 0.2 * met[Energy] + 0.3 * c.space - c.comfort) / 60;
     }
 }
 
@@ -384,7 +382,7 @@ void World::mortality() {
         const double years = static_cast<double>(day_ - c.birthDay) / kYear;
         if (c.sickUntil <= day_ && rngLife.chance(params.illnessChance * (2 - c.health))) c.sickUntil = day_ + 5 + rngLife.below(25);
         const double frailty = std::clamp(1.0 - (years - 50) / 100, 0.5, 1.0);
-        const double target = (0.2 + 0.8 * fed) * frailty * (c.sickUntil > day_ ? 0.6 : 1.0);
+        const double target = (0.2 + 0.8 * fed) * frailty * (c.sickUntil > day_ ? 0.6 : 1.0) * (0.85 + 0.15 * c.space);
         c.health += (target - c.health) / 40;
 
         const double natural = yearlyDeathRisk(years) / kYear * (1 + 2 * (1 - c.health));
@@ -443,7 +441,10 @@ void World::die(Citizen& c, Cause cause) {
         for (int p : {k.mother, k.father})
             if (p >= 0 && citizens[p].alive && k.guardian < 0) k.guardian = p;
         if (k.guardian < 0) k.guardian = kindest;
-        if (k.guardian >= 0) k.home = citizens[k.guardian].home;
+        if (k.guardian >= 0) {
+            k.home = citizens[k.guardian].home;
+            k.dwelling = citizens[k.guardian].dwelling;
+        }
     }
 
     // Household goods stay in the family; without family, a random adult gets them.
@@ -473,6 +474,8 @@ void World::births() {
         baby.father = dad;
         baby.guardian = mum.guardian >= 0 ? mum.guardian : id;
         baby.home = mum.home;
+        baby.dwelling = mum.dwelling;
+        baby.space = mum.space;
         baby.education = 0.05;
         // Half of each trait comes from the parents, half is new.
         auto mix = [&](double Personality::* t) {
@@ -497,10 +500,6 @@ void World::births() {
 }
 
 void World::socialLife() {
-    auto kin = [&](const Citizen& a, const Citizen& b) {
-        return a.mother == b.id || a.father == b.id || b.mother == a.id || b.father == a.id ||
-               (a.mother >= 0 && a.mother == b.mother) || (a.father >= 0 && a.father == b.father);
-    };
     auto closeness = [](const Personality& a, const Personality& b) {
         return 1 - (std::abs(a.ambition - b.ambition) + std::abs(a.altruism - b.altruism) +
                     std::abs(a.sociability - b.sociability) + std::abs(a.patience - b.patience)) / 4;
@@ -521,7 +520,7 @@ void World::socialLife() {
                 other = w[rngSocial.below(static_cast<int>(w.size()))];
             }
             Citizen& o = citizens[other];
-            if (other != id && age(o) >= 16 && o.friends.size() < 8 && !kin(c, o) &&
+            if (other != id && age(o) >= 16 && o.friends.size() < 8 && !relatives(c, o) &&
                 std::find(c.friends.begin(), c.friends.end(), other) == c.friends.end() &&
                 rngSocial.chance((c.traits.trust + o.traits.trust) / 2)) {
                 c.friends.push_back(other);
@@ -537,7 +536,7 @@ void World::socialLife() {
             double bestScore = 0.75;
             for (int k = 0; k < 12; ++k) {
                 const Citizen& o = citizens[order[rngSocial.below(n)]];
-                if (o.sex == c.sex || o.spouse >= 0 || age(o) < 18 || std::abs(age(o) - age(c)) > 12 || kin(c, o)) continue;
+                if (o.sex == c.sex || o.spouse >= 0 || age(o) < 18 || std::abs(age(o) - age(c)) > 12 || relatives(c, o)) continue;
                 const double score = closeness(c.traits, o.traits);
                 if (score > bestScore) { bestScore = score; best = o.id; }
             }
@@ -545,11 +544,16 @@ void World::socialLife() {
                 Citizen& o = citizens[best];
                 c.spouse = best;
                 o.spouse = id;
-                Citizen& mover = c.site >= 0 ? o : c;
-                Citizen& stayer = c.site >= 0 ? c : o;
+                const bool stay = c.dwelling >= 0 && (o.dwelling < 0 || c.site >= 0);
+                Citizen& mover = stay ? o : c;
+                Citizen& stayer = stay ? c : o;
                 mover.home = stayer.home;
-                for (int k : mover.children)
-                    if (citizens[k].alive && citizens[k].guardian == mover.id) citizens[k].home = stayer.home;
+                mover.dwelling = stayer.dwelling;
+                for (int k : living)  // own and adopted children
+                    if (citizens[k].guardian == mover.id) {
+                        citizens[k].home = stayer.home;
+                        citizens[k].dwelling = stayer.dwelling;
+                    }
                 note(c, "formed a couple with " + o.name);
                 note(o, "formed a couple with " + c.name);
             }
@@ -589,8 +593,20 @@ std::string World::audit() const {
         negative |= a.money < 0;
     };
     for (const Citizen& c : citizens) add(c.account);
-    for (const Site& s : sites) add(s.account);
+    Money deposits = 0, debts = 0;
+    for (const Citizen& c : citizens) deposits += c.deposit;
+    for (const Site& s : sites) {
+        add(s.account);
+        debts += s.debt;
+    }
+    for (const Home& h : homes) {
+        add(h.account);
+        debts += h.debt;
+    }
     add(store);
+    add(bank.account);
+    if (deposits != bank.deposits) return "the bank's deposits do not match the savings of the citizens";
+    if (debts != bank.loans) return "the bank's loans do not match the debts";
     if (negative) return "an account is below zero";
     for (int r = 0; r < kResources; ++r) {
         const Qty expected = flows.initial[r] + flows.produced[r] - flows.usedAsInput[r] - flows.consumed[r] - flows.spoiled[r];
@@ -618,13 +634,15 @@ std::uint64_t World::hash() const {
     num(day_);
     for (const Citizen& c : citizens) {
         for (int v : {c.birthDay, c.deathDay, c.mother, c.father, c.spouse, c.guardian, c.pregnantUntil, c.home, c.site,
-                      c.occupation, c.experienceDays, c.joblessDays, c.sickUntil, c.desiredChildren})
+                      c.occupation, c.experienceDays, c.joblessDays, c.sickUntil, c.desiredChildren, c.dwelling, c.arrears, c.waitDays})
             num(v);
         for (double v : {c.education, c.nutrition, c.hydration, c.comfort, c.health, c.motivation, c.stress, c.happiness,
                          c.traits.ambition, c.traits.risk, c.traits.altruism, c.traits.aggression, c.traits.sociability,
                          c.traits.patience, c.traits.trust})
             real(v);
         for (int f : c.friends) num(f);
+        real(c.space);
+        num(c.deposit);
         account(c.account);
     }
     for (const Cell& c : cells) {
@@ -637,10 +655,31 @@ std::uint64_t World::hash() const {
             num(v);
         real(s.expectedDemand);
         real(s.outputPerWorker);
+        num(s.output);
+        num(s.building);
+        real(s.progress);
+        real(s.condition);
+        num(s.debt);
+        real(s.debtRate);
+        num(s.debtMonths);
+        num(s.missedPayments);
         for (int w : s.workers) num(w);
         account(s.account);
     }
+    for (const Home& h : homes) {
+        for (std::int64_t v : {std::int64_t{h.cell}, std::int64_t{h.places}, std::int64_t{h.owner}, h.rent, h.debt,
+                               std::int64_t{h.debtMonths}, std::int64_t{h.missedPayments}})
+            num(v);
+        real(h.condition);
+        real(h.debtRate);
+        account(h.account);
+    }
     account(store);
+    account(bank.account);
+    num(bank.deposits);
+    num(marketRent);
+    num(bank.loans);
+    real(bank.rate);
     for (const Rng* r : {&rngLife, &rngSocial, &rngEconomy}) add(r->state());
     return h;
 }

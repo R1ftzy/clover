@@ -11,6 +11,7 @@ private:
     static void land(World&, Rng&);
     static void places(World&, Rng&);
     static void people(World&, Rng&);
+    static void homes(World&);
     static void stocks(World&);
 };
 

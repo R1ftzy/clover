@@ -16,14 +16,14 @@ The engine never calls anything outside itself. The app layer depends on the eng
 
 ## One engine, two institutions
 
-`World` owns all physical processes: production, eating, health, birth, death, friendship, couples and gifts.
+`World` owns all physical processes: production, building, wear, theft, barter, eating, health, birth, death, friendship, couples and gifts.
 `Economy` (`engine/include/civ/world.hpp`) is the only part that differs. It has six functions:
 
 | Function | Market (`market.cpp`) | Plan (`plan.cpp`) |
 |---|---|---|
 | `start` | Gives money to adults and sites to owners | Moves site output to the common store |
-| `weekly` | Wages, dividends, prices, hiring, shopping, new businesses | Deliveries, plan, assignment, rations, site supply |
-| `settleEstate` | Family inherits money and businesses | Nothing to settle |
+| `weekly` | Wages, dividends, prices, hiring, shopping, bank, rent, investment, tax | Deliveries, plan, assignment, rations, site supply, new sites, housing list |
+| `settleEstate` | Family inherits money, savings, homes and businesses | Nothing to settle |
 | `ownReward` | Share of future consumption that depends on own work | 0 |
 | `commonReward` | 0 | 1 |
 
@@ -36,14 +36,14 @@ Political governance is not part of `Rules`. It will be a separate subsystem in 
 One step is one day. A year has 360 days and a month has 30.
 
 - Every day: produce, gather, eat, health and death, births.
-- Every 7 days: the economy, gifts, food spoilage, motivation and mood.
+- Every 7 days: theft, the economy, wear and repair, gifts, food spoilage, motivation and mood.
 - Every 30 days: friends, couples, pregnancies, one row of measures.
 
 ## Accounting
 
 - Quantities are integers in thousandths. Money is an integer in millionths. No rounding error can create or destroy anything.
 - Everything that owns something has one `Account`. Transfers go through `give`, `pay` and `trade`, which write a journal of the last 2,000 transactions.
-- `World::audit()` checks for each resource: initial + produced - used as input - consumed - spoiled = what exists now. It also checks that the sum of money is constant and that no account is negative.
+- `World::audit()` checks for each resource: initial + produced - used as input - consumed - spoiled = what exists now. It also checks that the sum of money is constant, that no account is negative, that the deposits of the bank equal all savings and that its loans equal all debts.
 - Production uses fixed proportions: labor, inputs and ore each limit output.
 
 ## Reproducibility
@@ -57,7 +57,7 @@ One step is one day. A year has 360 days and a month has 30.
 ## Citizens
 
 Citizens use rules and simple utility comparisons, not an LLM. They choose jobs, quit, wait for a better offer, spend or save, found businesses, share food, form couples and decide to have children.
-Traits change these choices. In milestone 1, `aggression` has no effect, and `goal` is a label derived from the state.
+Traits change these choices. So far, `aggression` has no effect, and `goal` is a label derived from the state.
 
 Milestone 3 will add an optional decision provider (LLM) for rare social and political choices. The rule will stay as the default and as the fallback. There is no LLM code now.
 
@@ -71,11 +71,15 @@ These are choices, not facts. Change them and test again before any conclusion.
 4. **Labor supply.** In the market, people without savings accept any wage. People with 90 days of savings ask for 1.2 times their basic needs.
 5. **Business knowledge.** Businesses use simple rules for price, wage and staff. A good margin makes them produce more (`expansion`). They do not forecast. In a total shortage, `urgency` lets prices rise 30 % a week and wages 20 %. With slow steps (3 % and 2 %), the first test run died of thirst because wells could not attract workers.
 6. **Retirement.** The plan guarantees rations, so people stop work at 65. In the market, people stop at 75 or when they have enough savings.
-7. **Money.** The quantity of money is fixed. There are no banks and no credit, so growth can cause falling prices.
-8. **Fixed places.** No new sites can be built in milestone 1. Land limits both populations in the same way.
+7. **Money.** The quantity of money is fixed. The bank lends coins that it holds and creates none. So growth causes falling prices and wages in coins.
+8. **Building.** The costs of sites and homes, their wear and the repair needs are guesses. They are the same in both worlds.
 9. **Couples.** Only couples of a woman and a man are modeled, because the couple is used for reproduction.
-
 10. **Gathering.** Adults with a nearly empty pantry gather a little food and water from nature, in both worlds. It can keep a few dozen people alive, not a society.
+11. **Planner and building.** The plan reserves up to 10 % of the workforce for building and adds a site before a sector is full. Investors react only when a profit is visible. This gives the plan foresight that the market does not have.
+12. **Homes at the start.** Half of the families in the market world own their home. In the planned world nobody pays rent.
+13. **One bank.** There is no competition between banks, no central bank and no deposit insurance.
+14. **Black market.** It has two parts: theft from work (both worlds, same rule) and barter of rations (planned world). There is no police and no punishment, so nobody risks anything.
+15. **Mines by hand.** A mine gives 25 % without energy, in both worlds.
 
 ## What we took from other projects
 

@@ -1,7 +1,8 @@
 export type Row = { day: number } & Record<string, number | null>
 export interface MetricInfo { key: string; label: string; unit: string; definition: string }
 export interface Site {
-  id: number; output: string; workers: number; capacity: number; owner: number; open: boolean
+  id: number; cell: number; building: boolean; progress: number; condition: number; debt: number
+  output: string; workers: number; capacity: number; owner: number; open: boolean
   stock: number; price: number; wage: number; deposit: number | null
 }
 export interface WorldState {
@@ -11,7 +12,7 @@ export interface WorldState {
 export interface State {
   day: number; endDay: number; playing: boolean; speed: number; seed: number; population: number; worlds: WorldState[]
 }
-export interface WorldMap { width: number; height: number; cells: number[]; sites: { id: number; cell: number; output: string }[] }
+export interface WorldMap { width: number; height: number; cells: number[] }
 export interface Brief {
   id: number; name: string; alive: boolean; age: number; sex: string; occupation: string | null
   money: number; happiness: number; health: number; goal: string
@@ -20,7 +21,8 @@ export interface Person { id: number; name: string; alive: boolean }
 export interface Citizen extends Brief {
   cause: string | null; education: number; stock: Record<string, number>; nutrition: number; hydration: number
   comfort: number; motivation: number; stress: number; mother: Person | null; father: Person | null; spouse: Person | null
-  children: Person[]; friends: Person[]; site: number | null; businesses: { id: number; output: string; open: boolean }[]
+  children: Person[]; friends: Person[]; site: number | null; savings: number; space: number; dwelling: number | null; ownedHomes: { id: number; rent: number; debt: number }[]
+  businesses: { id: number; output: string; open: boolean }[]
   events: { day: number; text: string }[]; traits: Record<string, number>
 }
 
