@@ -1,0 +1,51 @@
+# Measures
+
+The engine writes one row per 30 days. `engine/src/metrics.cpp` holds these definitions, and the API and the dashboard show the same text.
+
+| Key | Measure | Unit | Definition |
+|---|---|---|---|
+| `population` | Population | people | Number of living citizens. |
+| `births` | Births | per month | Children born in the month. |
+| `deaths` | Deaths | per month | Citizens who died in the month, all causes. |
+| `hunger_deaths` | Deaths from hunger or thirst | per month | Deaths in the month with cause hunger or thirst. |
+| `infant_deaths` | Infant deaths | per month | Deaths in the month before the first birthday. |
+| `age_at_death` | Mean age at death | years | Mean age of everybody who died in the last 10 years. It is not a life expectancy: it depends on the age structure. |
+| `real_gdp` | Real output | base coins per day | Value added: sum over resources of (produced or gathered - used as input) x base price, divided by 30. Base prices are fixed: food 1, water 0.15, energy 0.30, materials 0.80, goods 2.50. |
+| `real_gdp_per_capita` | Real output per person | base coins per day | Real output / population. |
+| `productivity` | Productivity | base coins per worker-day | Real output of the month / worker-days present. |
+| `unemployment` | Unemployment | share | People who look for work or wait for an assignment / (those people + employed people). |
+| `food_stock_days` | Food stock | days | All food in the world / daily food need of the population. |
+| `food_insecurity` | Food insecurity | share | Share of citizens who ate less than 90 % of their food need in the month. |
+| `median_wealth` | Median wealth | base coins | Median over adults of: money / price level + pantry at base prices + businesses owned (cash / price level + stock at base prices). Price level = cost of one day of basic needs at market prices / at base prices; 1 without a market. |
+| `wealth_gini` | Wealth Gini | 0 to 1 | Gini coefficient of adult wealth: sum((2i - n - 1) x_i) / (n sum(x_i)), x sorted ascending. |
+| `consumption_gini` | Consumption Gini | 0 to 1 | Gini coefficient over citizens of monthly consumption at base prices / need share (child under 14 = 0.6). |
+| `happiness` | Happiness | 0 to 1 | Mean of 0.30 min(nutrition, hydration) + 0.20 health + 0.20 comfort + 0.15 belonging + 0.15 (1 - stress). The weights are an assumption and are the same in both worlds. |
+| `health` | Health | 0 to 1 | Mean health of living citizens. |
+| `motivation` | Motivation to work | 0 to 1 | Mean motivation of adults who work. Effort = (0.5 + 0.5 x health) x (0.4 + 0.6 x motivation). |
+| `food_price` | Food price | coins | Mean asking price of open food businesses. Not applicable without a market. |
+| `mean_wage` | Mean wage | coins per day | Mean wage over employed citizens. Not applicable without a market. |
+| `open_sites` | Working sites | sites | Production sites with at least one worker. |
+
+## Formulas
+
+Real output, with base prices $\bar p$ (food 1, water 0.15, energy 0.30, materials 0.80, goods 2.50):
+
+$$\text{real output} = \frac{1}{30}\sum_r \bar p_r\,(\text{produced}_r - \text{input}_r)$$
+
+Gini coefficient of $n$ values sorted from small to large:
+
+$$G = \frac{\sum_{i=1}^{n} (2i - n - 1)\,x_i}{n \sum_{i=1}^{n} x_i}$$
+
+Its largest possible value is $(n-1)/n$. It is 0 when the total is 0.
+
+Wealth in base coins, with price level $\lambda$ (cost of one day of basic needs at market prices / at base prices, 1 in the plan):
+
+$$W = \frac{\text{money}}{\lambda} + \sum_r \bar p_r\,\text{pantry}_r + \sum_{\text{own sites}}\left(\frac{\text{cash}}{\lambda} + \sum_r \bar p_r\,\text{stock}_r\right)$$
+
+## Batches
+
+`clover batch` takes the mean of the last 12 monthly rows of each run. Over the runs it then reports mean, median, minimum, maximum and the sample standard deviation:
+
+$$s = \sqrt{\frac{1}{n-1}\sum_{i}(x_i - \bar x)^2}$$
+
+A run with nobody left counts as 0 for most measures, so it pulls the mean down. Read the number of extinct runs first.

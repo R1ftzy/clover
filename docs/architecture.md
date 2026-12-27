@@ -1,0 +1,97 @@
+# Architecture
+
+See also: [the maths](math.md), [measures](metrics.md), [setup and configuration](setup.md), [HTTP API](api.md), [roadmap](roadmap.md).
+
+## Parts
+
+```
+web/      React dashboard. Reads the API. Holds no simulation logic.
+app/      CLI, batch runner, HTTP server, JSON. Depends on the engine.
+engine/   The simulation. C++20, no dependencies, no files, no network, no clock.
+tests/    Catch2: calculations, world progress, reproducibility, API runner.
+configs/  Experiment files.
+```
+
+The engine never calls anything outside itself. The app layer depends on the engine, and the dashboard depends on the API.
+
+## One engine, two institutions
+
+`World` owns all physical processes: production, eating, health, birth, death, friendship, couples and gifts.
+`Economy` (`engine/include/civ/world.hpp`) is the only part that differs. It has six functions:
+
+| Function | Market (`market.cpp`) | Plan (`plan.cpp`) |
+|---|---|---|
+| `start` | Gives money to adults and sites to owners | Moves site output to the common store |
+| `weekly` | Wages, dividends, prices, hiring, shopping, new businesses | Deliveries, plan, assignment, rations, site supply |
+| `settleEstate` | Family inherits money and businesses | Nothing to settle |
+| `ownReward` | Share of future consumption that depends on own work | 0 |
+| `commonReward` | 0 | 1 |
+
+Both worlds start with the same map, people, traits and physical stocks. The builder does not read the rules, and a test checks this.
+Hybrid rules are refused with an error, because no code supports them yet.
+Political governance is not part of `Rules`. It will be a separate subsystem in milestone 4.
+
+## Time
+
+One step is one day. A year has 360 days and a month has 30.
+
+- Every day: produce, gather, eat, health and death, births.
+- Every 7 days: the economy, gifts, food spoilage, motivation and mood.
+- Every 30 days: friends, couples, pregnancies, one row of measures.
+
+## Accounting
+
+- Quantities are integers in thousandths. Money is an integer in millionths. No rounding error can create or destroy anything.
+- Everything that owns something has one `Account`. Transfers go through `give`, `pay` and `trade`, which write a journal of the last 2,000 transactions.
+- `World::audit()` checks for each resource: initial + produced - used as input - consumed - spoiled = what exists now. It also checks that the sum of money is constant and that no account is negative.
+- Production uses fixed proportions: labor, inputs and ore each limit output.
+
+## Reproducibility
+
+- The engine has its own random generator and distributions, because those of the standard library differ between compilers.
+- Each subsystem has its own random stream.
+- The engine uses only `+ - * /` and `sqrt` on floating-point numbers, and the build turns off fused multiply-add. Equal results on different platforms are the goal, but they are not tested yet.
+- `World::hash()` covers the state that drives the simulation. The tests compare hashes of two runs with one seed.
+- The batch runner stores results by seed, so the number of threads does not matter.
+
+## Citizens
+
+Citizens use rules and simple utility comparisons, not an LLM. They choose jobs, quit, wait for a better offer, spend or save, found businesses, share food, form couples and decide to have children.
+Traits change these choices. In milestone 1, `aggression` has no effect, and `goal` is a label derived from the state.
+
+Milestone 3 will add an optional decision provider (LLM) for rare social and political choices. The rule will stay as the default and as the fallback. There is no LLM code now.
+
+## Assumptions that can influence a comparison
+
+These are choices, not facts. Change them and test again before any conclusion.
+
+1. **Effort.** Effort = (0.5 + 0.5 x health) x (0.4 + 0.6 x motivation). Motivation moves toward (ambition x own reward + altruism x common reward) / (ambition + altruism). Both traits have the same mean, so neither system starts with an advantage by design.
+2. **Planner knowledge.** The planner sees the true mean productivity with an error of up to 10 %, and it plans every 28 days. There is no corruption and no false reporting yet.
+3. **Planner competence.** The planner solves its staffing problem exactly. A real planner would not.
+4. **Labor supply.** In the market, people without savings accept any wage. People with 90 days of savings ask for 1.2 times their basic needs.
+5. **Business knowledge.** Businesses use simple rules for price, wage and staff. A good margin makes them produce more (`expansion`). They do not forecast. In a total shortage, `urgency` lets prices rise 30 % a week and wages 20 %. With slow steps (3 % and 2 %), the first test run died of thirst because wells could not attract workers.
+6. **Retirement.** The plan guarantees rations, so people stop work at 65. In the market, people stop at 75 or when they have enough savings.
+7. **Money.** The quantity of money is fixed. There are no banks and no credit, so growth can cause falling prices.
+8. **Fixed places.** No new sites can be built in milestone 1. Land limits both populations in the same way.
+9. **Couples.** Only couples of a woman and a man are modeled, because the couple is used for reproduction.
+
+10. **Gathering.** Adults with a nearly empty pantry gather a little food and water from nature, in both worlds. It can keep a few dozen people alive, not a society.
+
+## What we took from other projects
+
+| Project | Useful idea | Our decision |
+|---|---|---|
+| [Concordia](https://github.com/google-deepmind/concordia) | Agents built from components with associative memory; a game master resolves actions stated in natural language | The engine resolves actions with rules. An LLM must never decide accounting or time. |
+| [Mesa](https://mesa.readthedocs.io/latest/getting_started.html) | Activation orders (`do`, `shuffle_do`), a data collector | Buyers, job seekers and couples act in shuffled order. One metrics registry collects data. |
+| [NetLogo BehaviorSpace](https://docs.netlogo.org/behaviorspace.html) | Repeated runs with a known seed per run | `clover batch` runs seeds N, N+1, ... |
+| [MASON](https://cs.gmu.edu/~eclab/projects/mason/docs/notes.html) | Model separate from visualization; duplicatable results | The engine has no output code. Strict floating-point settings. |
+| [Sugarscape](https://pressbooks.pub/intro2abm/?p=81) | Metabolism on a landscape; inequality and inheritance effects come from simple rules | No outcome is coded. Needs, land and local rules drive results. |
+| [COMMONSIM](https://link.springer.com/article/10.1007/s43253-023-00110-0) | Multi-sector input-output production; coordination by needs, without money and without a central plan | We use an input table by sector. Its coordination by needs is a candidate for a third institution. |
+
+This was a short study of public pages and abstracts, not of the source code of these projects. The Sugarscape, MASON and COMMONSIM rows rest on search summaries.
+
+## Technology
+
+- **Catch2, nlohmann/json, cpp-httplib**: fetched by CMake with fixed versions and checksums.
+- **SQLite** is not used yet. A run is reproduced from its config and seed, and results go to JSON files. SQLite comes with stored experiments.
+- The server listens on 127.0.0.1 only, because the API has no sign-in.

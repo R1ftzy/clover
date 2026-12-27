@@ -1,0 +1,44 @@
+export type Row = { day: number } & Record<string, number | null>
+export interface MetricInfo { key: string; label: string; unit: string; definition: string }
+export interface Site {
+  id: number; output: string; workers: number; capacity: number; owner: number; open: boolean
+  stock: number; price: number; wage: number; deposit: number | null
+}
+export interface WorldState {
+  name: string; market: boolean; population: number; latest: Row | null
+  store: Record<string, number>; sites: Site[]; homes: [number, number][]; audit: string
+}
+export interface State {
+  day: number; endDay: number; playing: boolean; speed: number; seed: number; population: number; worlds: WorldState[]
+}
+export interface WorldMap { width: number; height: number; cells: number[]; sites: { id: number; cell: number; output: string }[] }
+export interface Brief {
+  id: number; name: string; alive: boolean; age: number; sex: string; occupation: string | null
+  money: number; happiness: number; health: number; goal: string
+}
+export interface Person { id: number; name: string; alive: boolean }
+export interface Citizen extends Brief {
+  cause: string | null; education: number; stock: Record<string, number>; nutrition: number; hydration: number
+  comfort: number; motivation: number; stress: number; mother: Person | null; father: Person | null; spouse: Person | null
+  children: Person[]; friends: Person[]; site: number | null; businesses: { id: number; output: string; open: boolean }[]
+  events: { day: number; text: string }[]; traits: Record<string, number>
+}
+
+async function read<T>(response: Response): Promise<T> {
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? response.statusText)
+  return body as T
+}
+export const get = <T,>(path: string) => fetch(`/api/${path}`).then((r) => read<T>(r))
+export const control = (command: object) =>
+  fetch('/api/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) })
+    .then((r) => read<State>(r))
+
+export const yearOf = (day: number) => Math.floor(day / 360) + 1
+export const date = (day: number) => `year ${yearOf(day)}, day ${(day % 360) + 1}`
+export function show(value: number | null | undefined, unit = ''): string {
+  if (value === null || value === undefined) return 'n/a'
+  if (unit === 'share') return `${(value * 100).toFixed(1)} %`
+  if (unit === 'people' || unit === 'sites' || unit === 'per month') return value.toFixed(0)
+  return Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2)
+}

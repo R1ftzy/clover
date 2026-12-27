@@ -1,0 +1,9 @@
+{
+  "seed": 1,
+  "days": 36000,
+  "params": { "population": 100 },
+  "worlds": [
+    { "preset": "capitalism", "name": "Capitalism" },
+    { "preset": "communism", "name": "Communism" }
+  ]
+}

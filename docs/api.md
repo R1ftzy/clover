@@ -1,0 +1,26 @@
+# HTTP API
+
+`clover serve` listens on 127.0.0.1 only. All answers are JSON. An error has the form `{"error": "..."}` with status 400, 404 or 500. `world` is the index of the world, 0 by default.
+
+| Request | Answer |
+|---|---|
+| `GET /api/state` | Day, speed, and for each world: population, sites, homes, last measures, audit |
+| `GET /api/map?world=` | Size, terrain and sites. Cell values: 0 water, 1 plain, 2 forest, 3 hill, +4 for homes |
+| `GET /api/history?world=&since=` | Monthly rows after day `since` |
+| `GET /api/metrics` | Key, label, unit and definition of each measure |
+| `GET /api/citizens?world=&q=&limit=` | Living citizens, or a search by name or number (up to 500) |
+| `GET /api/citizen?world=&id=` | One citizen: state, traits, family, friends, businesses, history |
+| `GET /api/journal?world=&limit=` | Last transactions, newest first (up to 2,000) |
+| `POST /api/control` | Runs a command, then answers like `/api/state` |
+
+`POST /api/control` needs `Content-Type: application/json`:
+
+```json
+{ "action": "play" }
+{ "action": "pause" }
+{ "action": "step", "days": 30 }
+{ "action": "speed", "speed": 360 }
+{ "action": "reset", "seed": 7, "population": 200, "days": 36000 }
+```
+
+`speed` is in days per second, 1 to 7,200. One `step` is at most 360 days.
