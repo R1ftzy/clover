@@ -265,6 +265,7 @@ private:
     void addToJournal(Transaction);
 
     int day_ = 0;
+    std::uint64_t seed_;
     std::unique_ptr<Economy> economy_;
 };
 

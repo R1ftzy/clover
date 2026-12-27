@@ -36,7 +36,7 @@ out/clover serve --web web/dist                      # dashboard on http://127.0
 
 ## Experiment file
 
-`configs/base.json` is an example. An unknown key is an error.
+`configs/base.json` is an example. An unknown key is an error. Use JSON integers for seeds, day counts, population and other integer settings. The reader rejects decimals and out-of-range integers in these fields.
 
 ```json
 {
@@ -57,5 +57,9 @@ out/clover serve --web web/dist                      # dashboard on http://127.0
 - `ownership` + `allocation` must be `private` + `market` or `collective` + `plan`. Other pairs are refused.
 
 ## Compare fairly
+
+Set `"pairedHealth": true` inside `params` to align health draws for the starting population across worlds with the same seed and initial people. Each citizen gets a daily stream keyed by seed, day and starting ID. The first draw determines mortality, the second illness onset and the third illness duration. Each world still computes its own risks.
+
+Citizens born during the run can have different identities at the same ID. They use the sequential life stream. Social and economic decisions also remain sequential. Leave `pairedHealth` off (the default) to replay earlier experiments.
 
 Never compare the systems with one run. Use `batch`, then `sensitivity`, and check whether the result stays. `sensitivity` changes one value at a time, so it does not find effects that need two changes. It skips values that are 0. Read also the assumptions in [architecture.md](architecture.md).

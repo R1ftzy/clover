@@ -63,4 +63,4 @@ $K$ is the condition, or the progress of a project. Sites and homes in the plann
 
 $$s = \sqrt{\frac{1}{n-1}\sum_{i}(x_i - \bar x)^2}$$
 
-A run with nobody left counts as 0 for most measures, so it pulls the mean down. Read the number of extinct runs first.
+Batch and sensitivity reports count a run as extinct when nobody is alive on the final day. The last-year population average can still be positive. Whole-run births, deaths and hunger or thirst deaths include the final partial month. Monthly averages use completed months only. Before day 30 there are no monthly observations.

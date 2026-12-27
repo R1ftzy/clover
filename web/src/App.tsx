@@ -35,7 +35,7 @@ export function App() {
   const run = useRef({ id: '', day: -1, rows: [] as Row[][], busy: false })
 
   const accept = useCallback(async (next: State) => {
-    const id = `${next.seed}/${next.population}/${next.endDay}`, r = run.current
+    const id = `${next.seedText}/${next.population}/${next.endDay}`, r = run.current
     setState(next)
     if (r.busy) return
     r.busy = true
@@ -46,7 +46,7 @@ export function App() {
         setPick((p) => ({ world: p.world, id: null }))
         setResets((n) => n + 1)
         setMaps(await Promise.all(next.worlds.map((_, w) => get<WorldMap>(`map?world=${w}`))))
-        setSeed(String(next.seed)); setPeople(String(next.population)); setYears(String(Math.round(next.endDay / 360)))
+        setSeed(next.seedText); setPeople(String(next.population)); setYears(String(Math.round(next.endDay / 360)))
         r.id = id
       }
       r.day = next.day
@@ -68,7 +68,7 @@ export function App() {
   }, [poll])
 
   const send = (command: object) => control(command).then(accept).then(() => setError(''), (e: Error) => setError(e.message))
-  const reset = () => { setSetup(false); return send({ action: 'reset', seed: Number(seed), population: Number(people), days: Number(years) * 360 }) }
+  const reset = () => { setSetup(false); return send({ action: 'reset', seed, population: Number(people), days: Number(years) * 360 }) }
 
   // Space plays and pauses, unless the key belongs to a control.
   const playing = state?.playing
@@ -84,7 +84,7 @@ export function App() {
 
   if (!state) return <p className="p-6">{error || 'Connecting to the simulation…'}</p>
   const names = state.worlds.map((w) => w.name)
-  const runKey = `${state.seed}/${state.population}/${state.endDay}/${resets}`
+  const runKey = `${state.seedText}/${state.population}/${state.endDay}/${resets}`
   const over = state.day >= state.endDay
   const button = 'min-h-9 border border-line bg-panel px-3 enabled:hover:border-ink'
   const field = 'mt-1 block w-28 border border-line bg-page px-2 py-1 font-mono'
@@ -119,7 +119,7 @@ export function App() {
           <form className="flex flex-wrap items-end gap-4 border-t border-line py-3" onSubmit={(e) => { e.preventDefault(); void reset() }}>
             <label>People at the start<input className={field} type="number" required min="20" max="20000" value={people} onChange={(e) => setPeople(e.target.value)} /></label>
             <label>Years to run<input className={field} type="number" required min="1" value={years} onChange={(e) => setYears(e.target.value)} /></label>
-            <label>Seed<input className={field} type="number" required min="0" value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
+            <label>Seed<input className={field} inputMode="numeric" pattern="[0-9]+" required value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
             <button type="button" className={button} onClick={() => setSeed(String(Math.floor(Math.random() * 1e6)))}>Random seed</button>
             <button className="min-h-9 border border-ink bg-ink px-3 font-semibold text-page">Start new run</button>
             <p className="max-w-md text-dim">The same seed always gives the same land and people. Starting a new run replaces the current one.</p>

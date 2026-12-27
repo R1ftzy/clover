@@ -1,13 +1,28 @@
 #include "config_json.hpp"
 
+#include <charconv>
 #include <fstream>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 using nlohmann::json;
 using namespace civ;
 
 namespace {
+
+template <class T>
+T integer(const json& j, const std::string& field) {
+    if (j.is_number_unsigned()) {
+        const auto n = j.get<std::uint64_t>();
+        if (std::in_range<T>(n)) return static_cast<T>(n);
+    } else if (j.is_number_integer()) {
+        const auto n = j.get<std::int64_t>();
+        if (std::in_range<T>(n)) return static_cast<T>(n);
+    }
+    throw std::invalid_argument(field + " must be an integer in range");
+}
 
 // Reads known keys and refuses the rest, so a typing error in an experiment
 // file cannot silently run the default.
@@ -21,7 +36,17 @@ public:
         known_.insert(key);
         if (!j_.contains(key)) return;
         try {
-            value = j_.at(key).get<T>();
+            const auto& item = j_.at(key);
+            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+                value = integer<T>(item, where_ + "." + key);
+            } else if constexpr (std::is_same_v<T, std::array<int, kResources>>) {
+                if (!item.is_array() || item.size() != value.size())
+                    throw std::invalid_argument(where_ + "." + key + " needs one integer per resource");
+                for (size_t i = 0; i < value.size(); ++i)
+                    value[i] = integer<int>(item[i], where_ + "." + key + "[" + std::to_string(i) + "]");
+            } else {
+                value = item.get<T>();
+            }
         } catch (const json::exception&) {
             throw std::invalid_argument(where_ + "." + key + " has the wrong type");
         }
@@ -46,6 +71,7 @@ struct Writer {
 template <class Io>
 void fields(Io& io, Params& p) {
     io("population", p.population);
+    io("pairedHealth", p.pairedHealth);
     io("foodNeed", p.foodNeed);
     io("waterNeed", p.waterNeed);
     io("energyNeed", p.energyNeed);
@@ -113,6 +139,21 @@ E pick(const std::string& value, const char* a, E ea, const char* b, E eb) {
 }
 
 }  // namespace
+
+void applyResetOptions(ExperimentConfig& c, const json& command) {
+    Reader read(command, "reset");
+    read("population", c.params.population);
+    read("days", c.days);
+    if (command.contains("seed") && command.at("seed").is_string()) {
+        const auto& text = command.at("seed").get_ref<const std::string&>();
+        const auto end = text.data() + text.size();
+        const auto [ptr, ec] = std::from_chars(text.data(), end, c.seed);
+        if (ec != std::errc{} || ptr != end)
+            throw std::invalid_argument("reset.seed must be a decimal integer from 0 to 18446744073709551615");
+    } else {
+        read("seed", c.seed);
+    }
+}
 
 ExperimentConfig configFromJson(const json& j) {
     ExperimentConfig c = defaultExperiment();

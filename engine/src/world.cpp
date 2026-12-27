@@ -32,7 +32,7 @@ const char* name(Goal g) {
 }
 
 World::World(std::uint64_t seed, const Params& p, const Rules& r)
-    : params(p), rules(r), rngLife(seed, 10), rngSocial(seed, 11), rngEconomy(seed, 12) {
+    : params(p), rules(r), rngLife(seed, 10), rngSocial(seed, 11), rngEconomy(seed, 12), seed_(seed) {
     WorldBuilder::build(*this, seed);
     economy_ = r.allocation == Allocation::Market ? makeMarketEconomy() : makePlannedEconomy();
     economy_->start(*this);
@@ -380,7 +380,15 @@ void World::mortality() {
         Citizen& c = citizens[id];
         const double fed = std::min(c.nutrition, c.hydration);
         const double years = static_cast<double>(day_ - c.birthDay) / kYear;
-        if (c.sickUntil <= day_ && rngLife.chance(params.illnessChance * (2 - c.health))) c.sickUntil = day_ + 5 + rngLife.below(25);
+        // Only founders share identities. Reserve the first draw for mortality
+        // so illness eligibility and duration cannot shift it.
+        const bool paired = params.pairedHealth && id < params.population;
+        Rng daily;
+        if (paired) daily = Rng(seed_, (1ULL << 63) | (std::uint64_t(day_) << 32) | std::uint64_t(id));
+        Rng& illness = paired ? daily : rngLife;
+        const double deathDraw = paired ? daily.uniform() : 0;
+        if (c.sickUntil <= day_ && illness.chance(params.illnessChance * (2 - c.health)))
+            c.sickUntil = day_ + 5 + illness.below(25);
         const double frailty = std::clamp(1.0 - (years - 50) / 100, 0.5, 1.0);
         const double target = (0.2 + 0.8 * fed) * frailty * (c.sickUntil > day_ ? 0.6 : 1.0) * (0.85 + 0.15 * c.space);
         c.health += (target - c.health) / 40;
@@ -391,7 +399,7 @@ void World::mortality() {
             return rate * x * x;
         };
         const double hunger = lack(c.nutrition, 0.04), thirst = lack(c.hydration, 0.25);
-        const double u = rngLife.uniform();
+        const double u = paired ? deathDraw : rngLife.uniform();
         if (u < natural) dead.push_back({id, Cause::AgeOrIllness});
         else if (u < natural + hunger) dead.push_back({id, Cause::Hunger});
         else if (u < natural + hunger + thirst) dead.push_back({id, Cause::Thirst});
@@ -632,6 +640,7 @@ std::uint64_t World::hash() const {
         num(a.money);
     };
     num(day_);
+    if (params.pairedHealth) add(seed_);
     for (const Citizen& c : citizens) {
         for (int v : {c.birthDay, c.deathDay, c.mother, c.father, c.spouse, c.guardian, c.pregnantUntil, c.home, c.site,
                       c.occupation, c.experienceDays, c.joblessDays, c.sickUntil, c.desiredChildren, c.dwelling, c.arrears, c.waitDays})

@@ -24,3 +24,5 @@
 ```
 
 `speed` is in days per second, 1 to 7,200. One `step` is at most 360 days.
+
+State responses include both numeric `seed` and its exact decimal string `seedText`. JavaScript clients should display `seedText` and send it unchanged as `seed` on reset. Reset accepts a JSON integer or a string of decimal digits from 0 through 18446744073709551615. Invalid resets leave the current run unchanged.

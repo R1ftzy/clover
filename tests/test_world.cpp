@@ -37,6 +37,28 @@ TEST_CASE("the same seed gives the same world, another seed does not") {
     }
 }
 
+TEST_CASE("paired founder health ignores unrelated draws and skipped illness checks") {
+    Params p;
+    p.pairedHealth = true;
+    p.waterNeed = 100;
+    p.gatherWater = p.initialStockDays = 0;
+    p.illnessChance = 1;
+    World a(1, p, capitalism()), b(1, p, capitalism());
+    // Both citizens are sick on day zero, but only one draws a duration.
+    b.citizens[0].sickUntil = 1;
+    b.rngLife.next();
+    a.step();
+    b.step();
+    b.citizens[0].sickUntil = a.citizens[0].sickUntil;
+    run(a, 28);
+    run(b, 28);
+    REQUIRE(a.living.size() < 100);
+    for (int id = 0; id < p.population; ++id) {
+        CHECK(a.citizens[id].deathDay == b.citizens[id].deathDay);
+        CHECK(a.citizens[id].sickUntil == b.citizens[id].sickUntil);
+    }
+}
+
 TEST_CASE("resources and money are conserved every day") {
     for (std::uint64_t seed : {1, 2, 3})
         for (const Rules& rules : {capitalism(), communism()}) {
