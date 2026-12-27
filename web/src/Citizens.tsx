@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type Brief, type Citizen, date, get, type Person, show } from './api'
 
 function Link({ person, open }: { person: Person; open: (id: number) => void }) {
@@ -14,32 +14,55 @@ function People({ people, open }: { people: (Person | null)[]; open: (id: number
   return <span className="flex flex-wrap gap-x-3">{known.map((p) => <Link key={p.id} person={p} open={open} />)}</span>
 }
 
-export function Citizens({ names, day, seed }: { names: string[]; day: number; seed: number }) {
-  const [world, setWorld] = useState(0)
+type Order = 'name' | 'age' | 'occupation' | 'money' | 'happiness'
+const columns: [Order, string][] = [['name', 'Name'], ['age', 'Age'], ['occupation', 'Work'], ['money', 'Cash'], ['happiness', 'Happiness']]
+
+function Bars({ title, values }: { title: string; values: [string, number][] }) {
+  return (
+    <div>
+      <h4 className="mb-1 font-semibold">{title}</h4>
+      <dl className="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-x-2 gap-y-0.5">
+        {values.map(([k, v]) => (
+          <div key={k} className="contents"><dt className="text-dim">{k}</dt>
+            <dd aria-hidden className="h-1.5 bg-line"><div className="h-full bg-ink" style={{ width: `${Math.min(1, Math.max(0, v)) * 100}%` }} /></dd>
+            <dd className="text-right font-mono text-xs">{(v * 100).toFixed(0)}</dd></div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+export interface Pick { world: number; id: number | null }
+export function Citizens({ names, markets, day, run, pick, setPick }: { names: string[]; markets: boolean[]; day: number; run: string; pick: Pick; setPick: (p: Pick) => void }) {
+  const { world, id } = pick
+  const setId = (next: number) => setPick({ world, id: next })
+  const box = useRef<HTMLDivElement>(null)
+  const [sort, setSort] = useState<{ by: Order; down: boolean }>({ by: 'name', down: false })
   const [query, setQuery] = useState('')
   const [list, setList] = useState<Brief[]>([])
-  const [id, setId] = useState<number | null>(null)
   const [one, setOne] = useState<Citizen | null>(null)
-  const tick = Math.floor(day / 30)
+  const tick = Math.floor(day / 30), market = markets[world] ?? true
+  const shown = columns.filter(([key]) => market || key !== 'money'), numeric = (key: Order) => key !== 'name' && key !== 'occupation'
 
-  useEffect(() => { setId(null); setOne(null) }, [world, seed])
+  useEffect(() => { setOne(null) }, [world, run, id])
+  useEffect(() => { box.current?.scrollTo(0, 0) }, [world, id])
   useEffect(() => {
     let live = true
-    get<Brief[]>(`citizens?world=${world}&q=${encodeURIComponent(query)}`).then((l) => live && setList(l), () => {})
+    get<Brief[]>(`citizens?world=${world}&q=${encodeURIComponent(query)}&limit=500`).then((l) => live && setList(l), () => {})
     return () => { live = false }
-  }, [world, query, tick, seed])
+  }, [world, query, tick, run])
   useEffect(() => {
     if (id === null) return
     let live = true
     get<Citizen>(`citizen?world=${world}&id=${id}`).then((c) => live && setOne(c), () => live && setOne(null))
     return () => { live = false }
-  }, [world, id, tick, seed])
+  }, [world, id, tick, run])
 
   const facts: [string, React.ReactNode][] = one ? [
     ['Age', `${one.age}${one.alive ? '' : `, died: ${one.cause}`}`],
     ['Work', one.occupation ? `${one.occupation}, site ${one.site}` : 'none'],
     ['Goal', one.goal],
-    ['Money', `${show(one.money)} cash, ${show(one.savings)} saved`],
+    ['Money', market ? `${show(one.money)} coins in cash, ${show(one.savings)} in the bank` : 'not used in this world'],
     ['Home', one.dwelling === null ? 'homeless' : `home ${one.dwelling}`],
     ['Owns homes', one.ownedHomes.map((h) => `home ${h.id}${h.debt ? ` (debt ${show(h.debt)})` : ''}`).join(', ') || 'none'],
     ['Pantry', Object.entries(one.stock).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')],
@@ -52,50 +75,60 @@ export function Citizens({ names, day, seed }: { names: string[]; day: number; s
   const levels: [string, number][] = one ? [
     ['health', one.health], ['nutrition', one.nutrition], ['hydration', one.hydration], ['comfort', one.comfort], ['living space', one.space],
     ['happiness', one.happiness], ['stress', one.stress], ['motivation', one.motivation], ['education', one.education],
-    ...Object.entries(one.traits),
   ] : []
+  const sorted = [...list].sort((a, b) => {
+    const x = a[sort.by] ?? '', y = b[sort.by] ?? ''
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.down ? -1 : 1)
+  })
 
   return (
-    <section className="border border-line bg-panel">
+    <section id="citizens" className="scroll-mt-28 border border-line bg-panel">
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
         <h2 className="mr-auto text-base font-semibold">Citizens</h2>
         {names.map((n, i) => (
-          <button key={n} onClick={() => setWorld(i)} aria-pressed={world === i}
+          <button key={n} onClick={() => setPick({ world: i, id: null })} aria-pressed={world === i}
             className={`border-b-2 px-1 py-1 ${world === i ? 'border-ink' : 'border-transparent text-dim'}`}>{n}</button>
         ))}
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or number" aria-label="Search citizens"
           className="w-44 border border-line bg-page px-2 py-1" />
       </div>
       <div className="grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="h-96 overflow-auto border-line max-md:border-b md:border-r">
+        <div className="h-[30rem] overflow-auto border-line max-md:h-72 max-md:border-b md:border-r">
           <table className="w-full text-left">
             <thead className="sticky top-0 bg-panel text-xs text-dim">
-              <tr><th className="px-3 py-1 font-normal">Name</th><th className="font-normal">Age</th><th className="font-normal">Work</th><th className="pr-3 text-right font-normal">Happiness</th></tr>
+              <tr>{shown.map(([key, label]) => (
+                <th key={key} aria-sort={sort.by === key ? (sort.down ? 'descending' : 'ascending') : 'none'} className={`px-2 py-1 font-normal ${numeric(key) ? 'text-right' : ''}`}>
+                  <button className="hover:text-ink" onClick={() => setSort({ by: key, down: sort.by === key ? !sort.down : numeric(key) })}>{label}{sort.by === key ? (sort.down ? ' ▼' : ' ▲') : ''}</button>
+                </th>
+              ))}</tr>
             </thead>
             <tbody>
-              {list.map((c) => (
-                <tr key={c.id} className={c.id === id ? 'bg-page' : 'hover:bg-page'}>
-                  <td className="px-3 py-0.5"><button className="text-left" onClick={() => setId(c.id)}>{c.name}</button></td>
-                  <td className="font-mono">{c.age}</td>
-                  <td>{c.alive ? (c.occupation ?? '–') : 'dead'}</td>
-                  <td className="pr-3 text-right font-mono">{c.happiness.toFixed(2)}</td>
+              {sorted.map((c) => (
+                <tr key={c.id} onClick={() => setId(c.id)} className={`cursor-pointer ${c.id === id ? 'bg-page font-semibold' : 'hover:bg-page'}`}>
+                  <td className="px-2 py-1"><button className="text-left">{c.name}</button></td>
+                  <td className="px-2 text-right font-mono">{c.age}</td>
+                  <td className="px-2">{c.alive ? (c.occupation ?? <span className="text-dim">none</span>) : 'dead'}</td>
+                  {market && <td className="px-2 text-right font-mono">{show(c.money)}</td>}
+                  <td className="px-2 text-right font-mono">{(c.happiness * 100).toFixed(0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {!list.length && <p className="p-3 text-dim">Nobody matches.</p>}
+          {list.length >= 500 && <p className="p-3 text-dim">Only the first 500 people. Search to find others.</p>}
         </div>
-        <div className="h-96 overflow-auto p-3">
-          {!one ? <p className="text-dim">Select a citizen to see their life.</p> : (
+        <div ref={box} className="h-[30rem] overflow-auto p-3">
+          {!one ? <p className="text-dim">Select a person to see their family, work and history.</p> : (
             <>
               <h3 className="text-base font-semibold">{one.name} <span className="font-mono text-xs font-normal text-dim">#{one.id}, {one.sex}</span></h3>
               <dl className="mt-2 grid grid-cols-[6rem_1fr] gap-y-1">
                 {facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd>{v}</dd></div>)}
               </dl>
-              <dl className="mt-3 grid grid-cols-2 gap-x-6 sm:grid-cols-3">
-                {levels.map(([k, v]) => <div key={k} className="flex justify-between border-b border-line py-0.5"><dt className="text-dim">{k}</dt><dd className="font-mono">{v.toFixed(2)}</dd></div>)}
-              </dl>
-              <h4 className="mt-3 font-semibold">History</h4>
+              <div className="mt-4 grid gap-x-8 gap-y-4 lg:grid-cols-2">
+                <Bars title="Life now, 0 to 100" values={levels} />
+                <Bars title="Character, 0 to 100" values={Object.entries(one.traits)} />
+              </div>
+              <h4 className="mt-4 mb-1 font-semibold">History, newest first</h4>
               <ol>
                 {one.events.map((e, i) => <li key={i} className="flex gap-3"><span className="w-32 shrink-0 font-mono text-xs leading-5 text-dim">{date(e.day)}</span>{e.text}</li>)}
               </ol>

@@ -13,6 +13,12 @@
   --plain: #eeeade;
   --forest: #d9e0cc;
   --hill: #ddd5c8;
+  /* Map markers. Checked for color blindness, all pairs; the letter repeats the meaning. */
+  --food: #00701a;
+  --water-site: #0a9fd0;
+  --energy: #f2a600;
+  --materials: #7a3fc0;
+  --goods: #d6336c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,6 +33,11 @@
     --plain: #26251f;
     --forest: #20291c;
     --hill: #302a22;
+    --food: #0f8427;
+    --water-site: #28a8cb;
+    --energy: #cc8f0e;
+    --materials: #7d5ce6;
+    --goods: #e8588f;
   }
 }
 @theme inline {
@@ -41,7 +52,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 14px;
 }
 button, input { font: inherit; }
 button { cursor: pointer; }

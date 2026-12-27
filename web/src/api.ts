@@ -41,6 +41,26 @@ export const date = (day: number) => `year ${yearOf(day)}, day ${(day % 360) + 1
 export function show(value: number | null | undefined, unit = ''): string {
   if (value === null || value === undefined) return 'n/a'
   if (unit === 'share') return `${(value * 100).toFixed(1)} %`
+  if (unit === 'people' && value >= 1000) return value.toLocaleString('en', { maximumFractionDigits: 0 })
   if (unit === 'people' || unit === 'sites' || unit === 'per month') return value.toFixed(0)
   return Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2)
 }
+
+// The change over a year, in the unit of the measure.
+export function change(now: number | null | undefined, before: number | null | undefined, unit: string): string {
+  if (now == null || before == null) return ''
+  const d = now - before
+  const text = unit === 'share' ? `${Math.abs(d * 100).toFixed(1)} pts` : show(Math.abs(d), unit)
+  if (Number.parseFloat(text) === 0) return 'no change'
+  return `${d > 0 ? '▲' : '▼'} ${text}`
+}
+
+export interface Kind { key: string; letter: string; one: string; many: string; color: string; text: string }
+// Letters and colors of the places on the map.
+export const kinds: Kind[] = [
+  { key: 'food', letter: 'F', one: 'Farm', many: 'Farms', color: '--food', text: '#ffffff' },
+  { key: 'water', letter: 'W', one: 'Well', many: 'Wells', color: '--water-site', text: '#111111' },
+  { key: 'energy', letter: 'E', one: 'Power plant', many: 'Power plants', color: '--energy', text: '#111111' },
+  { key: 'materials', letter: 'M', one: 'Mine', many: 'Mines', color: '--materials', text: '#ffffff' },
+  { key: 'goods', letter: 'G', one: 'Factory', many: 'Factories', color: '--goods', text: '#ffffff' },
+]

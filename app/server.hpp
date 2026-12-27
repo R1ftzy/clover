@@ -35,7 +35,7 @@ private:
     civ::ExperimentConfig config_;
     std::unique_ptr<civ::Simulation> sim_;
     bool playing_ = false, quit_ = false;
-    int speed_ = 60;  // days per second
+    int speed_ = 360;  // days per second
     std::thread thread_;
 };
 
