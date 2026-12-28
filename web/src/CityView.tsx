@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { kinds } from './api'
 import { City } from './city'
 import type { ViewProps } from './MapView'
-import { loadModels } from './models'
+import { loadArt } from './models'
 import { useDark } from './theme'
 
-export default function CityView({ map, world, only, picked, playing, large, onHover, onPick, onFail }: ViewProps & { playing: boolean; large: boolean; onFail: (reason: string) => void }) {
+export default function CityView({ map, world, only, picked, playing, large, effects, onHover, onPick, onFail }: ViewProps & { playing: boolean; large: boolean; effects: boolean; onFail: (reason: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [city, setCity] = useState<City | null>(null)
   const press = useRef({ x: 0, y: 0, moved: false, down: false })
@@ -15,9 +15,9 @@ export default function CityView({ map, world, only, picked, playing, large, onH
     let made: City | undefined, live = true
     const el = canvas.current!
     const watch = new ResizeObserver(() => made?.resize(el.clientWidth, el.clientHeight))
-    loadModels().then((models) => {
+    loadArt().then((art) => {
       if (!live) return
-      made = new City(el, map, models)
+      made = new City(el, map, art)
       made.resize(el.clientWidth, el.clientHeight)
       watch.observe(el)
       setCity(made)
@@ -32,6 +32,7 @@ export default function CityView({ map, world, only, picked, playing, large, onH
     city.update({ world, only, picked, dark, moving: playing, ink: paint('--ink'), panel: paint('--panel'), colors: Object.fromEntries(kinds.map((k) => [k.color, paint(k.color)])) })
   }, [city, world, only, picked, dark, playing])
   useEffect(() => { city?.setLarge(large) }, [city, large])
+  useEffect(() => { city?.setEffects(effects) }, [city, effects])
 
   const under = (e: React.MouseEvent) => {
     const box = canvas.current!.getBoundingClientRect()
@@ -48,7 +49,7 @@ export default function CityView({ map, world, only, picked, playing, large, onH
           const p = press.current
           if (p.down) { p.moved ||= Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5; return }
           const at = under(e)
-          onHover(at.cell === undefined ? null : { site: at.site, ...city!.project(at.cell, at.site === undefined ? 0.4 : 0.9) })
+          onHover(at.cell === undefined ? null : { site: at.site, ...city!.project(at.cell, at.site === undefined ? 0.4 : 1) })
         }}
         onPointerLeave={() => { press.current.down = false; city?.takeWheel(large); onHover(null) }}
         onClick={(e) => { if (!press.current.moved) onPick(under(e).site ?? null) }} />

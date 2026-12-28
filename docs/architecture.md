@@ -102,4 +102,19 @@ This was a short study of public pages and abstracts, not of the source code of 
 
 ## The 3D city
 
-`web/src/city.ts` draws the answer of `/api/state` with three.js. It has no effect on the simulation. From the state: homes and residents, tents (people without a home), workplaces, workers, condition, building progress, and trips to work. Decoration: roads (`roads.ts`), trees, the choice of house model, and the pace of cars. The 3D code and the models load only when the 3D view is open. The flat map is still there, and is used when the browser has no WebGL. Credits: [assets.md](assets.md).
+The view draws the answer of `/api/state` with three.js. It has no effect on the simulation. It mixes 3D buildings with flat pixel pictures that turn to the camera.
+
+| File | Work |
+|---|---|
+| `city.ts` | Homes, workplaces, people on the roads, labels, camera, the drawing loop |
+| `terrain.ts` | Ground, cliffs, water, plants |
+| `roads.ts` | Roads on the borders between cells |
+| `sprites.ts` | Pictures that turn to the camera, and to the sun for their shadow |
+| `light.ts` | Cloud shadows, mist, haze, glow, depth of field, colour |
+| `models.ts` | Loads the files in `web/public` |
+
+From the state: homes and residents, tents (people without a home), workplaces, workers, condition, building progress, trips to work, and the kind of land in each cell. Decoration: roads, plants, heights, weather, looks and pace of people, house models, and all land outside the map.
+
+The light follows the renderer of ronik's Gen 5 recompilation project: bluish shade, level sheets of mist, crossing waves on the water, depth of field, highlights that roll off.
+
+Speed: a slow computer gets fewer pixels step by step. "Light effects" turns the lens effects off. A view that is not on the screen does not draw. With "reduce motion" in the system settings, nothing moves by itself. The 3D code loads only when the view is open. Without WebGL the flat map appears. Credits: [assets.md](assets.md).

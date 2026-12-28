@@ -1,34 +1,27 @@
 // The 3D view of one world. It only draws the state that the server sends:
 // it has no effect on the simulation. What each part means: docs/architecture.md.
 import {
-  BoxGeometry, CanvasTexture, Color, DirectionalLight, DynamicDrawUsage, Group, HemisphereLight, InstancedMesh, MathUtils, Matrix4, MeshLambertMaterial,
-  MOUSE, PerspectiveCamera, Plane, Quaternion, Raycaster, Scene, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
+  BoxGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, Group, HemisphereLight, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, MeshLambertMaterial,
+  AdditiveBlending, MOUSE, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Raycaster, Scene, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js'
 import { kinds, type Site, type WorldMap, type WorldState } from './api'
-import { type Model, type Models } from './models'
+import { Lens, natural, sunWay, time } from './light'
+import { type Art, type Model, type Models, roofs } from './models'
 import { buildRoads, type Roads } from './roads'
+import { type Card, Cards, plants } from './sprites'
+import { pick, Terrain } from './terrain'
 
 export interface Look { world: WorldState; only: string | null; picked: number | null; moving: boolean; dark: boolean; ink: string; panel: string; colors: Record<string, string> }
 export interface Spot { cell: number; x: number; y: number }
 
-const maxCars = 80, homesPerCell = 25, labelSize = 18
+const maxWalkers = 160, homesPerCell = 25, labelSize = 18
 const houseNames = 'abcdefghikmoqs'.split('').map((c) => `building-type-${c}`)
 const factories = ['building-a', 'building-b', 'building-e', 'building-f', 'building-t', 'building-o']
-const carNames = ['sedan', 'van', 'suv', 'taxi', 'hatchback-sports', 'truck', 'delivery']
-const crops = ['crops_wheatStageB', 'crops_cornStageD', 'crops_wheatStageA']
-const trees = ['tree_default', 'tree_oak', 'tree_detailed', 'tree_fat', 'tree_pineRoundC', 'tree_pineDefaultA']
-const ground = ['#6fb1d6', '#b5cc82', '#93b873', '#b9b089'].map((c) => new Color(c))
+const crops = ['crops_wheatStageB', 'crops_cornStageD', 'crops_wheatStageA'], looks = 16
 const white = new Color('#ffffff'), empty = new Color('#77777c'), worn = new Color('#8a6f55'), faded = new Color('#b9b9b9')
 const leaves = new Color('#ffc46b')  // makes the blue-green of the kit a natural green
 
-// The same number for the same place every time, so that nothing jumps around.
-const pick = (seed: number, salt: number) => {
-  let h = Math.imul(seed + 1, 0x9e3779b1) ^ Math.imul(salt + 7, 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296
-}
 const one = <T,>(list: T[], seed: number, salt = 0) => list[Math.floor(pick(seed, salt) * list.length)]!
 
 // Collects copies of models, then draws all copies of a model at once.
@@ -64,26 +57,34 @@ function instances(model: Pick<Model, 'geometry' | 'material'>, count: number) {
   return mesh
 }
 
-interface Car { mesh: InstancedMesh; index: number; path: Vector3[]; length: number; start: number }
+interface Walker { path: Vector3[]; length: number; start: number; look: number; side: number }
 
 export class City {
   private renderer: WebGLRenderer
   private scene = new Scene()
-  private camera = new PerspectiveCamera(32, 1, 0.1, 2000)
+  private camera = new PerspectiveCamera(26, 1, 0.1, 2000)
   private controls: MapControls
-  private sky = new HemisphereLight('#ffffff', '#a89f86', 1.9)
-  private sun = new DirectionalLight('#fff4e0', 2.4)
-  private nature: Layer; private roadLayer: Layer; private town: Layer
+  private sky = new HemisphereLight('#a9c4f2', '#6d7a5a', 1.6)
+  private sun = new DirectionalLight('#ffe9c2', 3.1)
+  private town: Layer
+  private models: Models
+  private terrain: Terrain
+  private lens: Lens; private effects = true
+  private haze = new Vector3()
+  private overlay = new Scene()
   private labels = new Group()
   private labelArt = new Map<string, SpriteMaterial>()
-  private cars: Car[] = []; private carGroup = new Group()
+  private walkers: Walker[] = []; private crowd: Cards; private extras: Cards
+  private feet = new InstancedMesh(new CircleGeometry(0.055, 12).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#10202a', transparent: true, opacity: 0.32, depthWrite: false }), maxWalkers)
+  private rays: InstancedMesh | undefined
+  private rayArt = { geometry: new PlaneGeometry(1, 1).translate(0, 0.5, 0), material: rayMaterial() }
+  private dust = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }), 90)
   private smoke: InstancedMesh | undefined; private chimneys: Vector3[] = []
-  private puff = { geometry: new SphereGeometry(1, 8, 6), material: new MeshLambertMaterial({ color: '#d8d8d8', transparent: true, opacity: 0.6, depthWrite: false }) }
-  private land = { geometry: new BoxGeometry(1, 0.5, 1), material: new MeshLambertMaterial() }
-  private plates = { geometry: new BoxGeometry(0.8, 0.02, 0.8), material: new MeshLambertMaterial() }
-  private plateMesh: InstancedMesh | undefined; private landMesh: InstancedMesh
+  private puff = { geometry: new SphereGeometry(1, 8, 6), material: new MeshLambertMaterial({ color: '#e4e4e4', transparent: true, opacity: 0.55, depthWrite: false }) }
+  private plates = { geometry: new BoxGeometry(0.8, 0.02, 0.8), material: natural(new MeshLambertMaterial(), 'plain') }
+  private plateMesh: InstancedMesh | undefined
   private roads: Roads | undefined
-  private keys = { places: '', town: '', labels: '', cars: '' }
+  private keys = { places: '', town: '', labels: '', walkers: '' }
   private look: Look | undefined
   private seen = false; private frame = 0; private last = 0; private clock = 0
   private bounds = { left: 0, right: 0, top: 0, bottom: 0 }
@@ -91,43 +92,47 @@ export class City {
   private watch: IntersectionObserver
   private still = matchMedia('(prefers-reduced-motion: reduce)')
 
-  constructor(private canvas: HTMLCanvasElement, private map: WorldMap, private models: Models) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
+  constructor(private canvas: HTMLCanvasElement, private map: WorldMap, private art: Art) {
+    this.models = art.models
+    this.renderer = new WebGLRenderer({ canvas, antialias: true })
     this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
-    this.nature = new Layer(models); this.roadLayer = new Layer(models, false); this.town = new Layer(models)
-    this.landMesh = instances(this.land, map.cells.length)
-    this.landMesh.receiveShadow = true
-    const at = new Matrix4(), color = new Color()
-    map.cells.forEach((cell, i) => {
-      const p = this.spot(i), kind = cell % 4
-      this.landMesh.setMatrixAt(i, at.makeTranslation(p.x, kind ? -0.25 : -0.35, p.z))
-      this.landMesh.setColorAt(i, color.copy(ground[kind]!).multiplyScalar(kind ? 0.95 + 0.1 * pick(i, 1) : 1))
-    })
-    const reach = Math.max(map.width, map.height) * 0.6
-    this.sun.position.set(-0.6 * reach, 1.3 * reach, 0.7 * reach)
+    this.renderer.info.autoReset = false
+    this.renderer.autoClear = false
+    this.town = new Layer(art.models)
+    this.terrain = new Terrain(map, art.tiles, art.plants)
+    this.lens = new Lens(this.terrain.soft, this.terrain.corner, this.terrain.span)
+    this.crowd = new Cards(art.people, maxWalkers, false, 0.35)
+    this.extras = new Cards(art.plants, 1200, true)
+    this.feet.count = 0
+    this.feet.frustumCulled = this.dust.frustumCulled = false
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(4096, 4096)
-    Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: 4 * reach })
-    this.sun.shadow.normalBias = 0.02
-    this.scene.add(this.sky, this.sun, this.landMesh, this.nature.group, this.roadLayer.group, this.town.group, this.carGroup, this.labels)
+    this.sun.shadow.radius = 2
+    this.sun.shadow.normalBias = 0.015
+    this.sun.shadow.bias = -0.0004
+    this.scene.add(this.sky, this.sun, this.sun.target, this.terrain.group, this.town.group, this.extras.mesh, this.crowd.mesh, this.feet, this.dust)
+    this.overlay.add(this.labels)
 
     const c = this.controls = new MapControls(this.camera, canvas)
     c.enableDamping = false
-    c.maxPolarAngle = 1.35
+    c.maxPolarAngle = 1.15
     c.minDistance = 3
-    c.maxDistance = Math.max(map.width, map.height) * 4
+    c.maxDistance = Math.max(map.width, map.height) * 2.6
     c.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
     c.addEventListener('change', () => {
       // The camera cannot lose the land.
       const t = c.target, x = MathUtils.clamp(t.x, -map.width / 2, map.width / 2), z = MathUtils.clamp(t.z, -map.height / 2, map.height / 2)
       this.camera.position.add(new Vector3(x - t.x, -t.y, z - t.z))
       t.set(x, 0, z)
+      this.touched = true
       this.draw()
     })
     this.setLarge(false)
     this.watch = new IntersectionObserver((e) => { this.seen = e.at(-1)!.isIntersecting; this.draw() })
     this.watch.observe(canvas)
+    City.open++
   }
 
   // Small view: the page keeps the scroll wheel and one finger. Large view: the city gets them.
@@ -161,19 +166,22 @@ export class City {
     const newPlaces = changed('places', places)
     if (newPlaces) {
       this.roads = buildRoads(this.map.width, this.map.height, this.map.cells, places)
-      this.drawRoads()
-      this.drawNature(new Set(places))
+      const lived = new Set(homes)
+      this.terrain.build(lived, new Set(world.sites.map((s) => s.cell).filter((c) => !lived.has(c))), this.roads)
+      this.drawRays()
+      this.drawExtras(homes)
       this.bounds = this.around(places)
     }
     const newTown = changed('town', [world.houses, world.camps, look.only, world.sites.map((s) => [s.id, s.cell, s.output, s.building, s.workers, s.capacity, stage(s), Math.round(s.condition * 10)])])
     if (newTown) this.drawTown()
     if (changed('labels', [world.sites.map((s) => [s.id, s.cell, s.output, s.building, s.workers > 0]), look.only, look.picked, look.dark])) this.drawLabels()
-    if (newPlaces || changed('cars', world.commutes)) this.drawCars()
-    this.sky.intensity = look.dark ? 1.1 : 1.9
-    this.sun.intensity = look.dark ? 1.5 : 2.4
+    if (newPlaces || changed('walkers', world.commutes)) this.drawWalkers()
+    this.sky.intensity = look.dark ? 1.25 : 1.6
+    this.sun.intensity = look.dark ? 2.3 : 3.1
+    this.haze.set(0.50, 0.70, 0.80).multiplyScalar(look.dark ? 0.55 : 1)
     if (newPlaces || newTown) this.renderer.shadowMap.needsUpdate = true
     // Starts at the largest group of homes that touch, with the places around it.
-    if (first) this.reset(this.around(this.largestTown(homes), 2.5))
+    if (first) this.reset(this.around(this.largestTown(homes), 1.2))
     this.draw()
   }
 
@@ -194,41 +202,27 @@ export class City {
     return best
   }
 
-  private drawNature(taken: Set<number>) {
-    const many = this.map.cells.length > 6000
-    this.map.cells.forEach((cell, i) => {
-      if (taken.has(i) || cell % 4 === 0) return
-      const p = this.spot(i), r = pick(i, 2)
-      if (cell % 4 === 2) {
-        for (let k = 0; k < (many ? 1 : 3); k++)
-          this.nature.add(one(trees, i, 10 + k), p.x + (pick(i, 20 + k) - 0.5) * 0.6, p.z + ((k - 1) * 0.26) + (pick(i, 30 + k) - 0.5) * 0.12, 0.2 + 0.12 * pick(i, 40 + k), pick(i, 50 + k) * 6, leaves)
-      } else if (cell % 4 === 3) {
-        if (r < 0.22) this.nature.add(one(['mountain_A_grass', 'mountain_B_grass', 'mountain_C_grass'], i, 3), p.x, p.z, 0.85, pick(i, 4) * 6)
-        else if (r < 0.55) this.nature.add(one(['hills_A', 'hills_B', 'hills_C'], i, 3), p.x, p.z, 0.85, pick(i, 4) * 6)
-        else if (r < 0.8) this.nature.add(one(['rock_largeA', 'rock_largeC', 'rock_smallA'], i, 3), p.x + (r - 0.67) * 2, p.z, 0.25, pick(i, 4) * 6, leaves)
-      } else if (r < 0.12) this.nature.add(r < 0.05 ? 'tree_oak' : 'plant_bush', p.x + (pick(i, 5) - 0.5) * 0.5, p.z + (pick(i, 6) - 0.5) * 0.5, r < 0.05 ? 0.28 : 0.14, r * 50, leaves)
-    })
-    this.nature.build()
+  // Beams of sun in the woods, along the way of the light.
+  private drawRays() {
+    if (this.rays) { this.scene.remove(this.rays); this.rays.dispose() }
+    const list = this.terrain.shafts
+    this.rays = instances(this.rayArt, Math.max(1, list.length))
+    this.rays.count = list.length
+    const lean = new Quaternion().setFromUnitVectors(up, sunWay), at = new Matrix4()
+    list.forEach((r, i) => this.rays!.setMatrixAt(i, at.compose(new Vector3(r.x, 0, r.z), lean, new Vector3(0.34 * r.size, 1.9 * r.size, 1))))
+    this.scene.add(this.rays)
   }
-
-  private drawRoads() {
-    // Which sides are open when the tile is not turned: 1 east, 2 north, 4 west, 8 south.
-    const tiles: [string, number][] = [['road-end', 1], ['road-straight', 5], ['road-bend', 12], ['road-intersection', 13], ['road-crossroad', 15]]
-    const size = 0.17, turned = (m: number, n: number) => ((m << n) | (m >> (4 - n))) & 15
-    this.roads!.mask.forEach((mask, c) => {
-      if (!mask) return
-      const p = this.corner(c)
-      for (const [name, open] of tiles) {
-        const turn = [0, 1, 2, 3].find((n) => turned(open, n) === mask)
-        if (turn === undefined) continue
-        this.roadLayer.add(name, p.x, p.z, size, (turn * Math.PI) / 2, white, 0.003, new Vector3(size, 0.6, size))
-        break
-      }
-      const long = new Vector3(1 - size, 0.6, size)
-      if (mask & 1) this.roadLayer.add('road-straight', p.x + 0.5, p.z, 1, 0, white, 0.003, long)
-      if (mask & 8) this.roadLayer.add('road-straight', p.x, p.z + 0.5, 1, Math.PI / 2, white, 0.003, long)
-    })
-    this.roadLayer.build()
+  // Lamps, benches and flowers in the towns.
+  private drawExtras(homes: number[]) {
+    const cards: Card[] = [], lit = new Set<number>()
+    const add = (name: keyof typeof plants, x: number, z: number, height: number) => { const box = plants[name]; cards.push({ x, y: 0, z, height, width: (height * box[2]) / box[3], box }) }
+    for (const cell of homes) {
+      const p = this.spot(cell), corner = cell + Math.floor(cell / this.map.width)
+      if (pick(cell, 71) < 0.5) add('pots', p.x + (pick(cell, 72) - 0.5) * 0.5, p.z + 0.40, 0.07)
+      if (pick(cell, 73) < 0.25) add('bench', p.x - 0.3, p.z - 0.38, 0.09)
+      if (this.roads!.mask[corner] && !lit.has(corner) && pick(cell, 74) < 0.7) { lit.add(corner); add('lamp', p.x - 0.36, p.z - 0.36, 0.34) }
+    }
+    this.extras.fill(cards)
   }
 
   private drawTown() {
@@ -240,13 +234,13 @@ export class City {
       cells.get(cell)!.push(draw)
     }
     for (const [id, cell, residents] of world.houses)
-      put(cell, (x, z, room) => town.add(one(houseNames, id), x, z, Math.min(0.36, room * 0.92), 0, only ? faded : residents ? white : empty))
+      put(cell, (x, z, room) => town.add(`${one(houseNames, id)}~${residents ? Math.floor(pick(id, 5) * roofs) : roofs}`, x, z, Math.min(0.40, room * 0.94), 0, only ? faded : white))
     for (const [cell, people] of world.camps)
       for (let k = 0; k < people; k++) put(cell, (x, z, room) => town.add('tent', x, z, Math.min(0.2, room * 0.7), pick(cell, k) * 6, only ? faded : white))
     for (const s of world.sites) if (s.output === 'housing')
       put(s.cell, (x, z, room) => town.add(`building_stage_${'ABC'[stage(s)]}`, x, z, Math.min(0.32, room * 0.85), 0, only ? faded : white))
     for (const [cell, draws] of cells) {
-      const n = Math.min(draws.length, homesPerCell), side = Math.max(1, Math.ceil(Math.sqrt(n))), room = 0.8 / side, p = this.spot(cell)
+      const n = Math.min(draws.length, homesPerCell), side = Math.max(1, Math.ceil(Math.sqrt(n))), room = 0.84 / side, p = this.spot(cell)
       draws.slice(0, n).forEach((draw, i) => {
         const row = Math.floor(i / side), inRow = Math.min(side, n - row * side)
         draw(p.x + ((i % side) - (inRow - 1) / 2) * room, p.z + (row - (Math.ceil(n / side) - 1) / 2) * room, room)
@@ -318,7 +312,7 @@ export class City {
   }
 
   // The same letters and colors as on the flat map.
-  private art(kind: (typeof kinds)[number] | undefined, form: 'busy' | 'idle' | 'plan', picked: boolean) {
+  private labelFor(kind: (typeof kinds)[number] | undefined, form: 'busy' | 'idle' | 'plan', picked: boolean) {
     const look = this.look!, key = `${kind?.key}/${form}/${picked}/${look.dark}`
     let art = this.labelArt.get(key)
     if (!art) {
@@ -346,7 +340,7 @@ export class City {
     for (const s of world.sites) {
       if (only && s.output !== only && s.id !== picked) continue
       const kind = kinds.find((k) => k.key === s.output)
-      const label = new Sprite(this.art(kind, s.building ? 'plan' : s.workers ? 'busy' : 'idle', s.id === picked))
+      const label = new Sprite(this.labelFor(kind, s.building ? 'plan' : s.workers ? 'busy' : 'idle', s.id === picked))
       label.position.copy(this.spot(s.cell)).setY(0.75)
       label.renderOrder = s.id === picked ? 3 : 2
       label.userData = { big: s.id === picked }
@@ -359,48 +353,76 @@ export class City {
     for (const l of this.labels.children) l.scale.setScalar(scale * labelSize * (l.userData.big ? 1.5 : 1))
   }
 
-  // Cars take the trips to work that people really make, home to workplace and back.
-  private drawCars() {
+  // People take the trips to work that people really make, home to workplace and back.
+  private drawWalkers() {
     const { commutes, sites } = this.look!.world
-    for (const m of this.carGroup.children) (m as InstancedMesh).dispose()
-    this.carGroup.clear()
-    this.cars = []
+    this.walkers = []
     const cellOf = new Map(sites.map((s) => [s.id, s.cell])), all = commutes.reduce((n, c) => n + c[2], 0)
-    const step = Math.max(1, all / maxCars), trips: { name: string; path: Vector3[]; seed: number }[] = []
+    const step = Math.max(1, all / maxWalkers)
     let passed = 0, next = step / 2
     for (const [home, site, workers] of commutes) {
       passed += workers
-      while (next <= passed) {
+      for (let k = 0; next <= passed; k++) {
         next += step
-        const to = cellOf.get(site), path = to === undefined ? null : this.roads!.route(home, to), seed = home * 7919 + site * 31 + trips.length
-        if (path && path.length > 1) trips.push({ name: one(carNames, seed), path: path.map((c) => this.corner(c)), seed })
+        const to = cellOf.get(site), path = to === undefined ? null : this.roads!.route(home, to), seed = home * 7919 + site * 31 + k * 104729
+        if (path && path.length > 1 && this.walkers.length < maxWalkers)
+          this.walkers.push({ path: path.map((c) => this.corner(c)), length: path.length - 1, start: pick(seed, 9), look: Math.floor(pick(seed, 10) * looks), side: 0.035 + 0.045 * pick(seed, 11) })
       }
     }
-    for (const name of carNames) {
-      const mine = trips.filter((t) => t.name === name)
-      if (!mine.length) continue
-      const mesh = instances(this.models[name]!, mine.length)
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-      this.carGroup.add(mesh)
-      mine.forEach((t, index) => this.cars.push({ mesh, index, path: t.path, length: t.path.length - 1, start: pick(t.seed, 9) }))
-    }
-    this.moveCars()
+    this.moveWalkers()
   }
-  private moveCars() {
-    const at = new Matrix4(), turn = new Quaternion(), place = new Vector3(), scale = new Vector3(), way = new Vector3()
-    for (const car of this.cars) {
-      // Drives there, waits, drives back, waits.
-      const wait = 2, round = 2 * (car.length + wait)
-      const t = (this.clock * 0.9 + car.start * round) % round, back = t > round / 2, s = Math.min(back ? t - round / 2 : t, car.length)
-      const far = back ? car.length - s : s, k = Math.min(Math.floor(far), car.length - 1)
-      way.subVectors(car.path[k + 1]!, car.path[k]!).multiplyScalar(back ? -1 : 1)
-      place.lerpVectors(car.path[k]!, car.path[k + 1]!, far - k)
-      place.x -= way.z * 0.035; place.z += way.x * 0.035; place.y = 0.014  // drives on the right
-      const size = 0.12 / this.models.sedan!.size.z
-      car.mesh.setMatrixAt(car.index, at.compose(place, turn.setFromAxisAngle(up, Math.atan2(way.x, way.z)), scale.setScalar(size)))
-      car.mesh.instanceMatrix.needsUpdate = true
-    }
+  private moveWalkers() {
+    const at = new Matrix4(), place = new Vector3(), way = new Vector3(), cards: Card[] = [], pace = 0.42, e = this.camera.matrixWorld.elements
+    this.walkers.forEach((w, i) => {
+      // Goes there, waits, goes back, waits.
+      const wait = 1.5, round = 2 * (w.length + wait), t = (this.clock * pace + w.start * round) % round, back = t > round / 2, s = Math.min(back ? t - round / 2 : t, w.length)
+      const far = back ? w.length - s : s, k = Math.min(Math.floor(far), w.length - 1), stands = s >= w.length
+      way.subVectors(w.path[k + 1]!, w.path[k]!).multiplyScalar(back ? -1 : 1)
+      place.lerpVectors(w.path[k]!, w.path[k + 1]!, far - k)
+      place.x -= way.z * w.side; place.z += way.x * w.side
+      // The picture shows the side that the camera sees: front, back, left or right.
+      const across = way.x * e[0]! + way.z * e[2]!, deep = way.x * e[8]! + way.z * e[10]!
+      const row = Math.abs(across) > Math.abs(deep) ? (across < 0 ? 2 : 3) : deep > 0 ? 0 : 1
+      const frame = stands || !this.look?.moving ? 0 : Math.floor(this.clock * 7 + w.start * 4) % 4
+      cards.push({ x: place.x, y: 0.004, z: place.z, width: 0.144, height: 0.18, box: [w.look * 64 + frame * 16, row * 20, 16, 20] })
+      this.feet.setMatrixAt(i, at.makeTranslation(place.x, 0.008, place.z))
+    })
+    this.feet.count = cards.length
+    this.feet.instanceMatrix.needsUpdate = true
+    this.crowd.fill(cards)
   }
+  // Dust in the sun, around the middle of the view.
+  private moveDust() {
+    const t = this.controls.target, far = this.focus, wide = Math.min(14, far * 0.8), at = new Matrix4(), size = Math.min(0.03, far * 0.0014)
+    this.dust.visible = far < 26
+    for (let i = 0; i < this.dust.count; i++) {
+      const r = (k: number) => pick(i, 200 + k), wrap = (v: number, m: number) => (((v % m) + m) % m) - m / 2
+      const x = t.x + wrap(r(1) * wide + time.value * (0.05 + 0.06 * r(2)) - t.x, wide), z = t.z + wrap(r(3) * wide + time.value * 0.03 - t.z, wide)
+      const glow = size * (0.4 + 0.6 * Math.max(0, Math.sin(time.value * (0.5 + r(4)) + i)))
+      this.dust.setMatrixAt(i, at.compose(new Vector3(x, 0.15 + 0.9 * r(5) + 0.05 * Math.sin(time.value * 0.7 + i), z), this.camera.quaternion, new Vector3(glow, glow, glow)))
+    }
+    this.dust.instanceMatrix.needsUpdate = true
+  }
+  private get focus() { return this.camera.position.distanceTo(this.controls.target) }
+  // The shadow map covers what the camera sees, in steps, so that it is sharp near by.
+  private aimSun() {
+    const all = Math.hypot(this.terrain.span.x, this.terrain.span.y) / 2
+    const reach = Math.min(all, 6 * 1.5 ** Math.ceil(Math.log(Math.max(1, (this.focus * 0.75) / 6)) / Math.log(1.5))), grid = reach / 4
+    const x = Math.round(this.controls.target.x / grid) * grid, z = Math.round(this.controls.target.z / grid) * grid, key = `${reach}/${x}/${z}`
+    // From far away the shadow of a house is smaller than a pixel.
+    for (const m of this.town.group.children) m.castShadow = reach < 45
+    if (key === this.sunKey) return
+    this.sunKey = key
+    const c = this.sun.shadow.camera, wide = reach * 1.35
+    Object.assign(c, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.1, far: wide * 4 })
+    c.updateProjectionMatrix()
+    this.sun.target.position.set(x, 0, z)
+    this.sun.position.copy(this.sun.target.position).addScaledVector(sunWay, wide * 2)
+    this.renderer.shadowMap.needsUpdate = true
+  }
+  private sunKey = ''
+  setEffects(on: boolean) { this.effects = on; this.sizeUp(); this.draw() }
+
   private moveSmoke() {
     if (!this.smoke) return
     const at = new Matrix4()
@@ -416,16 +438,33 @@ export class City {
   resize(width: number, height: number) {
     if (!width || !height) return
     this.width = width; this.height = height
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
-    this.renderer.setSize(width, height, false)
+    this.sizeUp()
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     this.sizeLabels()
     this.draw()
   }
+  private quality = 1; private slow = 0
+  private sizeUp() {
+    const ratio = Math.min(2, window.devicePixelRatio || 1) * (this.effects ? this.quality : 1)
+    this.renderer.setPixelRatio(ratio)
+    this.renderer.setSize(this.width, this.height, false)
+    this.lens.resize(this.width * ratio, this.height * ratio)
+  }
+  // A slow computer gets fewer pixels, step by step.
+  private judge(took: number) {
+    if (!this.effects || took > 3000) return
+    this.slow = this.slow * 0.95 + took * 0.05
+    if (this.slow < 40 || this.quality <= 0.5) return
+    this.quality = Math.max(0.5, this.quality - 0.25)
+    this.lens.samples = this.quality > 0.7 ? 4 : 0
+    this.slow = 0
+    this.sizeUp()
+  }
+
   // Shows every place that is in use.
   reset(b = this.bounds) {
-    const centre = new Vector3((b.left + b.right) / 2, 0, (b.top + b.bottom) / 2), from = new Vector3(0, 1, 0.95).normalize()
+    const centre = new Vector3((b.left + b.right) / 2, 0, (b.top + b.bottom) / 2), from = new Vector3(0, 1, 0.86).normalize()
     const corners = [b.left, b.right].flatMap((x) => [b.top, b.bottom].map((z) => new Vector3(x, 0, z)))
     this.controls.target.copy(centre)
     for (let far = 4; far < 2000; far *= 1.04) {
@@ -480,33 +519,79 @@ export class City {
     this.frame = requestAnimationFrame((now) => {
       this.frame = 0
       if (!this.seen || !this.look) { this.last = 0; return }
-      const moves = this.look.moving && !this.still.matches && (this.cars.length > 0 || this.chimneys.length > 0)
-      if (moves) this.clock += this.last ? Math.min(0.1, (now - this.last) / 1000) : 0
-      this.last = moves ? now : 0
-      this.moveCars()
-      this.moveSmoke()
-      this.renderer.render(this.scene, this.camera)
-      if (moves) this.draw()
+      const alive = !this.still.matches, took = this.last ? now - this.last : 0
+      // Paused: only water, clouds and leaves move, at half the frames.
+      if (alive && !this.look.moving && took && took < 30 && !this.touched) { this.draw(); return }
+      this.touched = false
+      if (alive && took) {
+        const passed = Math.min(0.1, took / 1000)
+        this.judge(took)
+        time.value += passed / City.open
+        if (this.look.moving) this.clock += passed
+      }
+      this.last = now
+      this.paint()
+      if (alive) this.draw()
     })
+  }
+  private touched = false
+  private static open = 0  // views share the time of the weather
+  private paint() {
+    this.camera.updateMatrixWorld()
+    this.aimSun()
+    this.terrain.plants.face(this.camera); this.extras.face(this.camera); this.crowd.face(this.camera)
+    this.moveWalkers()
+    this.moveSmoke()
+    this.moveDust()
+    const r = this.renderer
+    r.info.reset()
+    r.setClearColor(new Color().setRGB(this.haze.x, this.haze.y, this.haze.z))
+    if (this.effects) {
+      r.autoClear = true
+      this.lens.render(r, this.scene, this.camera, this.focus, this.haze, this.look!.dark ? 1 : 0)
+      r.autoClear = false
+    } else {
+      r.setRenderTarget(null)
+      r.clear()
+      r.render(this.scene, this.camera)
+    }
+    r.render(this.overlay, this.camera)
   }
 
   // For the checks: what is on the screen now.
   get facts() {
-    return { cars: this.cars.length, labels: this.labels.children.length, triangles: this.renderer.info.render.triangles, calls: this.renderer.info.render.calls }
+    return { walkers: this.walkers.length, labels: this.labels.children.length, triangles: this.renderer.info.render.triangles, calls: this.renderer.info.render.calls, quality: this.quality, frame: Math.round(this.slow) }
   }
 
   dispose() {
     cancelAnimationFrame(this.frame)
     this.watch.disconnect()
     this.controls.dispose()
-    this.nature.clear(); this.roadLayer.clear(); this.town.clear()
-    for (const m of [this.landMesh, this.plateMesh, this.smoke, ...(this.carGroup.children as InstancedMesh[])]) m?.dispose()
-    for (const part of [this.puff, this.land, this.plates]) { part.geometry.dispose(); part.material.dispose() }
+    City.open--
+    this.town.clear(); this.terrain.dispose(); this.lens.dispose(); this.crowd.dispose(); this.extras.dispose()
+    for (const m of [this.plateMesh, this.smoke, this.rays, this.feet, this.dust]) m?.dispose()
+    for (const m of [this.feet, this.dust]) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose() }
+    for (const part of [this.puff, this.plates, this.rayArt]) { part.geometry.dispose(); part.material.dispose() }
     for (const art of this.labelArt.values()) { art.map?.dispose(); art.dispose() }
     // Frees the copies on this graphics context. Another open city loads its own again.
     for (const m of Object.values(this.models)) { m.geometry.dispose(); (m.material as MeshLambertMaterial).map?.dispose(); m.material.dispose() }
+    for (const t of [this.art.tiles, this.art.plants, this.art.people]) t.dispose()
     this.renderer.dispose()
   }
 }
 
 const stage = (s: Site) => Math.min(2, Math.floor(s.progress * 3))
+
+function rayMaterial() {
+  const m = new MeshBasicMaterial({ color: '#ffe9a8', transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = time
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; varying float vSeed;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = uv; vSeed = instanceMatrix[3].x * 3.1 + instanceMatrix[3].z;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; varying float vSeed; uniform float uTime;')
+      .replace('#include <opaque_fragment>', `float across = abs(vAt.x - 0.5) * 2.0;
+        diffuseColor.a = pow(1.0 - across, 1.5) * smoothstep(0.0, 0.12, vAt.y) * pow(1.0 - vAt.y, 1.3) * (0.20 + 0.07 * sin(uTime * 0.5 + vSeed));
+        #include <opaque_fragment>`)
+  }
+  return m
+}

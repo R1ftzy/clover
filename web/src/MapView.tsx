@@ -29,6 +29,7 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
   const [only, setOnly] = useState<string | null>(null)
   const [large, setLarge] = useState(false)
   const [failed, setFailed] = useState('')
+  const [effects, setEffects] = useState(() => localStorage.getItem('clover-effects') !== 'off')
   const frame = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -71,13 +72,15 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
             <button className={choice(!showFlat)} aria-pressed={!showFlat} onClick={() => { setFailed(''); setFlat(false) }}>3D city</button>
             <button className={choice(showFlat)} aria-pressed={showFlat} onClick={() => setFlat(true)}>Flat map</button>
           </div>
-          <button className={`${choice(false)} ml-auto`} onClick={() => setLarge(!large)}>{large ? 'Close full view (Esc)' : 'Full view'}</button>
+          {!showFlat && <button className={`${choice(effects)} ml-auto`} aria-pressed={effects} title="Mist, glow, blur and richer colors. Turn them off on a slow computer."
+            onClick={() => { setEffects(!effects); localStorage.setItem('clover-effects', effects ? 'off' : 'on') }}>Light effects</button>}
+          <button className={`${choice(false)} ${showFlat ? 'ml-auto' : ''}`} onClick={() => setLarge(!large)}>{large ? 'Close full view (Esc)' : 'Full view'}</button>
         </div>
         {failed && !flat && <p role="status" className="mb-2 text-dim">This browser cannot show the 3D city, so you see the flat map. ({failed})</p>}
         <div ref={frame} className={`relative ${large && !showFlat ? 'min-h-0 flex-1' : ''}`}>
           {showFlat ? <FlatMap {...view} /> : (
             <Suspense fallback={<p className="grid aspect-[3/2] place-items-center text-dim">Loading the 3D view…</p>}>
-              <CityView {...view} playing={playing} large={large} onFail={setFailed} />
+              <CityView {...view} playing={playing} large={large} effects={effects} onFail={setFailed} />
             </Suspense>
           )}
           {tip && hover && (() => {
@@ -143,8 +146,8 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
             <li>A colored letter and base: people work there. Gray base: nobody works there. Brown walls: bad condition.</li>
             <li>A farm grows crops on as many fields as it has workers for. Smoke: a power plant or a factory has workers.</li>
             <li>Construction sites grow in three steps, from the real progress.</li>
-            <li>Cars take the trips to work that people really make, at most 80 at a time. Their pace is not to scale.</li>
-            <li>Roads, trees and the shape of each house are decoration. The simulation counts distance, not roads.</li>
+            <li>The people on the roads take the trips to work that people really make, at most 160 at a time. Their looks and their pace are decoration.</li>
+            <li>The kind of land in each cell is real: water, plain, forest or hill. Roads, plants, heights, weather, house models and all land outside the map are decoration.</li>
           </ul>
         </details>
       )}
