@@ -95,6 +95,15 @@ TEST_CASE("the runner plays, pauses, steps and resets") {
     CHECK(r.control({{"action", "step"}, {"days", 45}})["day"] == 45);
     CHECK(r.history(0, -1).size() == 1);
     CHECK(r.citizen(1, 0)["events"].is_array());
+    for (const auto& w : r.state()["worlds"]) {
+        int people = 0, workers = 0, employed = 0;
+        for (const auto& h : w["houses"]) people += h[2].get<int>();
+        for (const auto& c : w["camps"]) people += c[1].get<int>();
+        CHECK(people == w["population"]);
+        for (const auto& c : w["commutes"]) employed += c[2].get<int>();
+        for (const auto& s : w["sites"]) workers += s["workers"].get<int>();
+        CHECK(employed == workers);
+    }
     CHECK_THROWS(r.citizen(0, 999999));
     CHECK_THROWS(r.map(5));
     CHECK_THROWS(r.control({{"action", "explode"}}));

@@ -99,3 +99,7 @@ This was a short study of public pages and abstracts, not of the source code of 
 - **Catch2, nlohmann/json, cpp-httplib**: fetched by CMake with fixed versions and checksums.
 - **SQLite** is not used yet. A run is reproduced from its config and seed, and results go to JSON files. SQLite comes with stored experiments.
 - The server listens on 127.0.0.1 only, because the API has no sign-in.
+
+## The 3D city
+
+`web/src/city.ts` draws the answer of `/api/state` with three.js. It has no effect on the simulation. From the state: homes and residents, tents (people without a home), workplaces, workers, condition, building progress, and trips to work. Decoration: roads (`roads.ts`), trees, the choice of house model, and the pace of cars. The 3D code and the models load only when the 3D view is open. The flat map is still there, and is used when the browser has no WebGL. Credits: [assets.md](assets.md).

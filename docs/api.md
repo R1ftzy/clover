@@ -4,7 +4,7 @@
 
 | Request | Answer |
 |---|---|
-| `GET /api/state` | Day, speed, and for each world: population, sites, homes, last measures, audit. A site has its cell, workers, stock, price, wage, condition and debt. A project has `building: true` and its progress |
+| `GET /api/state` | Day, speed, and for each world: population, sites, homes, last measures, audit. A site has its cell, workers, stock, price, wage, condition and debt. A project has `building: true` and its progress. `homes` is `[cell, people]`, `houses` is `[home id, cell, residents]`, `camps` is `[cell, people without a home]`, `commutes` is `[home cell, site id, workers]` |
 | `GET /api/map?world=` | Size and terrain. Sites are in `/api/state`, because new ones appear. Cell values: 0 water, 1 plain, 2 forest, 3 hill, +4 for homes |
 | `GET /api/history?world=&since=` | Monthly rows after day `since` |
 | `GET /api/metrics` | Key, label, unit and definition of each measure |

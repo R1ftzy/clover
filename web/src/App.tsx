@@ -4,7 +4,8 @@ import { Chart } from './Chart'
 import { Citizens, type Pick } from './Citizens'
 import { MapView } from './MapView'
 
-const speeds: [string, number][] = [['Slow', 30], ['Normal', 360], ['Fast', 3600]]
+// Simulated days that pass in one real second.
+const speeds: [string, number][] = [['1 week', 7], ['1 month', 30], ['1 year', 360], ['10 years', 3600]]
 const steps: [string, number][] = [['+1 day', 1], ['+1 month', 30], ['+1 year', 360]]
 const glance = ['population', 'happiness', 'food_insecurity', 'real_gdp_per_capita', 'consumption_gini', 'unemployment']
 const topics: [string, string[]][] = [
@@ -18,6 +19,8 @@ const topics: [string, string[]][] = [
 ]
 const ranges: [string, number][] = [['Whole run', 0], ['Last 20 years', 20], ['Last 5 years', 5]]
 
+const wait = (seconds: number) => seconds < 90 ? `${Math.max(1, Math.round(seconds))} seconds` : seconds < 5400 ? `${Math.round(seconds / 60)} minutes` : `${(seconds / 3600).toFixed(1)} hours`
+
 export function App() {
   const [state, setState] = useState<State | null>(null)
   const [metrics, setMetrics] = useState<MetricInfo[]>([])
@@ -29,6 +32,10 @@ export function App() {
   const [years, setYears] = useState('100')
   const [resets, setResets] = useState(0)  // the same settings can start again
   const [setup, setSetup] = useState(false)
+  const [flat, setFlat] = useState(() => localStorage.getItem('clover-view') === 'flat')
+  const [rate, setRate] = useState(0)  // measured days per second
+  const pace = useRef<{ at: number; day: number; speed: number }[]>([])
+  const header = useRef<HTMLElement>(null)
   const [topic, setTopic] = useState(0)
   const [range, setRange] = useState(0)
   const [pick, setPick] = useState<Pick>({ world: 0, id: null })
@@ -37,6 +44,12 @@ export function App() {
   const accept = useCallback(async (next: State) => {
     const id = `${next.seedText}/${next.population}/${next.endDay}`, r = run.current
     setState(next)
+    // The computer can be slower than the chosen speed, so the time left comes from the last seconds.
+    const last = pace.current.at(-1)
+    if (!next.playing || !last || last.speed !== next.speed || next.day < last.day) pace.current = []
+    pace.current = [...pace.current.slice(-8), { at: performance.now(), day: next.day, speed: next.speed }]
+    const start = pace.current[0]!, end = pace.current.at(-1)!
+    setRate(end.at - start.at > 1500 ? (1000 * (end.day - start.day)) / (end.at - start.at) : 0)
     if (r.busy) return
     r.busy = true
     try {
@@ -70,6 +83,15 @@ export function App() {
   const send = (command: object) => control(command).then(accept).then(() => setError(''), (e: Error) => setError(e.message))
   const reset = () => { setSetup(false); return send({ action: 'reset', seed, population: Number(people), days: Number(years) * 360 }) }
 
+  // The full view of a city starts below the header.
+  useEffect(() => {
+    if (!header.current) return
+    const watch = new ResizeObserver(([e]) => document.documentElement.style.setProperty('--header', `${e!.target.getBoundingClientRect().height}px`))
+    watch.observe(header.current)
+    return () => watch.disconnect()
+  }, [!state])
+  const chooseView = (next: boolean) => { setFlat(next); localStorage.setItem('clover-view', next ? 'flat' : '3d') }
+
   // Space plays and pauses, unless the key belongs to a control.
   const playing = state?.playing
   useEffect(() => {
@@ -88,8 +110,12 @@ export function App() {
   const over = state.day >= state.endDay
   const button = 'min-h-9 border border-line bg-panel px-3 enabled:hover:border-ink'
   const field = 'mt-1 block w-28 border border-line bg-page px-2 py-1 font-mono'
+  const hint = 'mt-1 block w-56 text-xs text-dim'
   const tab = (on: boolean) => `min-h-9 border-b-2 px-2 ${on ? 'border-ink font-semibold' : 'border-transparent text-dim hover:text-ink'}`
   const now = state.day / 360
+  const speed = speeds.find(([, v]) => v === state.speed)?.[0] ?? `${state.speed} days`
+  const slow = rate > 0 && rate < state.speed * 0.8
+  const left = (state.endDay - state.day) / (rate || state.speed)
   const key = (w: number) => <i className="h-0.5 w-4 shrink-0" style={{ background: `var(--world-${w})` }} />
   const openCitizen = (world: number, id: number) => {
     setPick({ world, id })
@@ -97,32 +123,40 @@ export function App() {
   }
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-5 p-4 pt-0">
-      <header className="z-20 -mx-4 border-b border-ink bg-page px-4 pt-3 sm:sticky sm:top-0">
+      <header ref={header} className="z-20 -mx-4 border-b border-ink bg-page px-4 pt-3 sm:sticky sm:top-0">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
           <h1 className="text-lg font-semibold">Clover</h1>
           <div className="flex flex-wrap gap-1">
             <button className="min-h-9 w-24 border border-ink bg-ink font-semibold text-page disabled:opacity-45" disabled={over} title="Space key"
               onClick={() => send({ action: state.playing ? 'pause' : 'play' })}>{over ? 'Finished' : state.playing ? 'Pause' : 'Play'}</button>
-            {steps.map(([label, days]) => <button key={days} className={button} disabled={over} onClick={() => send({ action: 'step', days })}>{label}</button>)}
           </div>
-          <div className="flex items-center gap-1" role="group" aria-label="Speed">
-            <span className="mr-1 text-dim">Speed</span>
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Speed" title="How much simulated time passes in one real second">
+            <span className="mr-1 text-dim">Each second plays</span>
             {speeds.map(([label, value]) => (
-              <button key={value} aria-pressed={state.speed === value} title={`${value} days per second`} className={tab(state.speed === value)}
+              <button key={value} aria-pressed={state.speed === value} className={tab(state.speed === value)}
                 onClick={() => send({ action: 'speed', speed: value })}>{label}</button>
             ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Skip ahead" title="Calculates this much time at once, then pauses">
+            <span className="mr-1 text-dim">Skip ahead</span>
+            {steps.map(([label, days]) => <button key={days} className={button} disabled={over} onClick={() => send({ action: 'step', days })}>{label}</button>)}
           </div>
           <p className="ml-auto font-mono">{date(state.day)} <span className="text-dim">of {Math.round(state.endDay / 360)} years</span></p>
           <button className={button} aria-expanded={setup} onClick={() => setSetup(!setup)}>New run…</button>
         </div>
+        <p className="pb-2 text-xs text-dim">{over ? 'The run is finished. Start a new run to continue.'
+          : state.playing ? `Playing: ${speed} of simulated time passes each second. ${slow ? `This computer reaches ${rate >= 360 ? `${(rate / 360).toFixed(1)} years` : `${rate.toFixed(0)} days`} per second. ` : ''}About ${wait(left)} to the end of the run.`
+          : `Paused. Play runs ${speed} of simulated time each second, about ${wait((state.endDay - state.day) / state.speed)} to the end. Speed changes only how fast you watch, never the result.`}</p>
         {setup && (
-          <form className="flex flex-wrap items-end gap-4 border-t border-line py-3" onSubmit={(e) => { e.preventDefault(); void reset() }}>
-            <label>People at the start<input className={field} type="number" required min="20" max="20000" value={people} onChange={(e) => setPeople(e.target.value)} /></label>
-            <label>Years to run<input className={field} type="number" required min="1" value={years} onChange={(e) => setYears(e.target.value)} /></label>
-            <label>Seed<input className={field} inputMode="numeric" pattern="[0-9]+" required value={seed} onChange={(e) => setSeed(e.target.value)} /></label>
+          <form className="flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-line py-3" onSubmit={(e) => { e.preventDefault(); void reset() }}>
+            <label>People at the start<input className={field} type="number" required min="20" max="20000" value={people} onChange={(e) => setPeople(e.target.value)} /><span className={hint}>20 to 20,000, in each world. The land and the number of workplaces grow with it. More people run slower.</span></label>
+            <label>Years to run<input className={field} type="number" required min="1" value={years} onChange={(e) => setYears(e.target.value)} /><span className={hint}>Simulated years. The run stops there. A year has 360 days.</span></label>
+            <label>Seed<input className={field} inputMode="numeric" pattern="[0-9]+" required value={seed} onChange={(e) => setSeed(e.target.value)} /><span className={hint}>The number that decides all chance. The same seed gives the same land, people and luck. Another seed gives another history.</span></label>
+            <div className="flex flex-col items-start gap-2">
             <button type="button" className={button} onClick={() => setSeed(String(Math.floor(Math.random() * 1e6)))}>Random seed</button>
             <button className="min-h-9 border border-ink bg-ink px-3 font-semibold text-page">Start new run</button>
-            <p className="max-w-md text-dim">The same seed always gives the same land and people. Starting a new run replaces the current one.</p>
+            <p className="max-w-60 text-xs text-dim">A new run replaces the current one.</p>
+            </div>
           </form>
         )}
         <div className="-mx-4 h-1 bg-line" role="progressbar" aria-label="Progress of the run" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((100 * state.day) / state.endDay)}>
@@ -163,7 +197,7 @@ export function App() {
               <h2 className="text-base font-semibold">{w.name}</h2>
               <p className="text-dim">{w.market ? 'Private owners, prices and wages' : 'Common ownership, a plan and rations'}</p>
             </div>
-            {maps[i] && <MapView key={runKey} map={maps[i]} world={w} openCitizen={(id) => openCitizen(i, id)} />}
+            {maps[i] && <MapView key={runKey} map={maps[i]} world={w} playing={state.playing} flat={flat} setFlat={chooseView} openCitizen={(id) => openCitizen(i, id)} />}
             {w.audit && <p role="alert" className="font-semibold">Accounting error: {w.audit}</p>}
           </section>
         ))}

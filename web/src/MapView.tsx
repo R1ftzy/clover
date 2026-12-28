@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { type Kind, kinds, type Site, type WorldMap, type WorldState } from './api'
+import { FlatMap } from './FlatMap'
 
 const kindOf = (output: string) => kinds.find((k) => k.key === output)
 const percent = (v: number) => `${(v * 100).toFixed(0)} %`
@@ -11,94 +12,42 @@ function Marker({ kind }: { kind: Kind }) {
   return <i aria-hidden className="inline-grid size-5 shrink-0 place-items-center rounded-[3px] text-xs font-bold not-italic" style={{ background: `var(${kind.color})`, color: kind.text }}>{kind.letter}</i>
 }
 
-export function MapView({ map, world, openCitizen }: { map: WorldMap; world: WorldState; openCitizen: (id: number) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [hover, setHover] = useState<number | null>(null)
+export interface Hover { cell: number; site?: number; x: number; y: number }
+export interface ViewProps {
+  map: WorldMap; world: WorldState; only: string | null; picked: number | null
+  onHover: (at: Hover | null) => void; onPick: (site: number | null) => void
+}
+
+// three.js is large, so it loads only for the 3D view.
+const CityView = lazy(() => import('./CityView'))
+
+export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
+  map: WorldMap; world: WorldState; playing: boolean; flat: boolean; setFlat: (flat: boolean) => void; openCitizen: (id: number) => void
+}) {
+  const [hover, setHover] = useState<Hover | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
   const [only, setOnly] = useState<string | null>(null)
-  const [width, setWidth] = useState(0)
-  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const [large, setLarge] = useState(false)
+  const [failed, setFailed] = useState('')
+  const frame = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const el = canvas.current!, scheme = matchMedia('(prefers-color-scheme: dark)')
-    const watch = new ResizeObserver(() => setWidth(el.clientWidth))
-    const repaint = () => setDark(scheme.matches)
-    watch.observe(el)
-    scheme.addEventListener('change', repaint)
-    return () => { watch.disconnect(); scheme.removeEventListener('change', repaint) }
-  }, [])
+    if (!large) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setLarge(false) }
+    window.addEventListener('keydown', key)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = '' }
+  }, [large])
 
   const site = world.sites.find((s) => s.id === picked)
-  useEffect(() => {
-    const el = canvas.current
-    if (!el || !width) return
-    const css = getComputedStyle(el)
-    const paint = (name: string) => css.getPropertyValue(name).trim()
-    const ground = ['--water', '--plain', '--forest', '--hill'].map(paint)
-    const ink = paint('--ink'), panel = paint('--panel')
-    const size = width / map.width, ratio = window.devicePixelRatio || 1
-    el.width = width * ratio
-    el.height = size * map.height * ratio
-    const g = el.getContext('2d')!
-    g.scale(ratio, ratio)
-    map.cells.forEach((cell, i) => {
-      g.fillStyle = ground[cell % 4]!
-      g.fillRect((i % map.width) * size, Math.floor(i / map.width) * size, size + 0.5, size + 0.5)
-    })
-    // Homes are gray, so that color always means a workplace. Stronger means more people.
-    const most = Math.max(1, ...world.homes.map(([, n]) => n))
-    g.fillStyle = ink
-    for (const [cell, n] of world.homes) {
-      g.globalAlpha = 0.2 + (0.45 * n) / most
-      g.fillRect((cell % map.width) * size + 0.5, Math.floor(cell / map.width) * size + 0.5, size - 1, size - 1)
-    }
-    // Workplaces: full color when people work there, only an outline when not.
-    const box = Math.max(12, size * 1.05)
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    g.font = `700 ${box * 0.78}px ${css.fontFamily}`
-    for (const s of world.sites) {
-      const kind = kindOf(s.output), color = kind ? paint(kind.color) : ink
-      const x = ((s.cell % map.width) + 0.5) * size, y = (Math.floor(s.cell / map.width) + 0.5) * size
-      const busy = s.workers > 0 && !s.building
-      g.globalAlpha = only && s.output !== only ? 0.15 : 1
-      const shape = (grow: number) => { g.beginPath(); g.roundRect(x - box / 2 - grow, y - box / 2 - grow, box + 2 * grow, box + 2 * grow, 3) }
-      shape(1.5)
-      g.fillStyle = s.id === picked ? ink : panel
-      g.fill()
-      shape(busy ? 0 : -1)
-      g.fillStyle = busy ? color : panel
-      g.fill()
-      if (!busy) {
-        g.strokeStyle = color
-        g.lineWidth = 2
-        g.setLineDash(s.building ? [3, 2] : [])
-        g.stroke()
-        g.setLineDash([])
-      }
-      g.fillStyle = busy ? kind!.text : ink
-      g.fillText(kind?.letter ?? 'H', x, y + 0.5)
-      if (s.id === picked) { shape(3); g.strokeStyle = ink; g.lineWidth = 2; g.stroke() }
-    }
-    g.globalAlpha = 1
-  }, [map, world, width, only, picked, dark])
-
-  const cellAt = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const box = e.currentTarget.getBoundingClientRect(), size = box.width / map.width
-    return Math.floor((e.clientY - box.top) / size) * map.width + Math.floor((e.clientX - box.left) / size)
-  }
-  // The nearest marker within one cell, so small markers are easy to hit.
-  const near = (cell: number | null) => {
-    if (cell === null) return undefined
-    const far = (s: Site) => Math.max(Math.abs((s.cell % map.width) - (cell % map.width)), Math.abs(Math.floor(s.cell / map.width) - Math.floor(cell / map.width)))
-    const people = world.homes.some(([c]) => c === cell)
-    return world.sites.filter((s) => (!only || s.output === only) && far(s) <= (people ? 0 : 1)).sort((a, b) => far(a) - far(b))[0]
-  }
-  const over = near(hover)
-  const people = hover === null ? 0 : (world.homes.find(([cell]) => cell === hover)?.[1] ?? 0)
-  const tip = over ? `${title(over)}: ${status(over)}` : people ? `Homes: ${people} people live here` : ''
-  const at = over?.cell ?? hover ?? 0
-  const left = ((at % map.width) + 0.5) / map.width, top = Math.floor(at / map.width) / map.height
+  const over = world.sites.find((s) => s.id === hover?.site)
+  const people = world.homes.find(([cell]) => cell === hover?.cell)?.[1] ?? 0
+  const houses = world.houses.filter(([, cell]) => cell === hover?.cell), outside = world.camps.find(([cell]) => cell === hover?.cell)?.[1] ?? 0
+  const tip = over ? `${title(over)}: ${status(over)}`
+    : houses.length || people ? `${houses.length} ${houses.length === 1 ? 'home' : 'homes'}, ${people} people${outside ? `, ${outside} without a home` : ''}` : ''
+  const view = { map, world, only, picked, onHover: setHover, onPick: setPicked }
+  const showFlat = flat || !!failed
+  const choice = (on: boolean) => `min-h-8 border px-2 ${on ? 'border-ink font-semibold' : 'border-line text-dim hover:text-ink'}`
 
   const facts: [string, React.ReactNode][] = !site ? [] : [
     ['Status', status(site)],
@@ -114,18 +63,36 @@ export function MapView({ map, world, openCitizen }: { map: WorldMap; world: Wor
   ]
   const homesBuilding = world.sites.filter((s) => s.output === 'housing').length
   return (
-    <div>
-      <div className="relative">
-        <canvas ref={canvas} className="block w-full cursor-pointer" style={{ aspectRatio: `${map.width} / ${map.height}` }}
-          role="img" aria-label={`Map of ${world.name}. The table below lists the same workplaces.`}
-          onPointerMove={(e) => setHover(cellAt(e))} onPointerLeave={() => setHover(null)}
-          onClick={(e) => setPicked(near(cellAt(e))?.id ?? null)} />
-        {tip && (
-          <p className="pointer-events-none absolute z-10 w-max max-w-56 border border-line bg-panel px-2 py-1 text-xs"
-            style={{ left: `${left * 100}%`, top: `${top * 100}%`, transform: `translate(${left > 0.7 ? '-100%' : left < 0.3 ? '0' : '-50%'}, ${top < 0.2 ? '1.75rem' : 'calc(-100% - 6px)'})` }}>{tip}</p>
-        )}
+    <div className={large ? 'fixed inset-x-0 bottom-0 top-0 z-[15] flex flex-col gap-3 overflow-y-auto bg-panel p-3 sm:top-[var(--header)] lg:flex-row lg:overflow-hidden' : ''}>
+      <div className={large ? 'flex min-h-[60vh] flex-1 flex-col lg:min-h-0' : ''}>
+        <div className="mb-2 flex flex-wrap items-center gap-1">
+          {large && <b className="mr-2">{world.name}</b>}
+          <div className="flex gap-1" role="group" aria-label={`View of ${world.name}`}>
+            <button className={choice(!showFlat)} aria-pressed={!showFlat} onClick={() => { setFailed(''); setFlat(false) }}>3D city</button>
+            <button className={choice(showFlat)} aria-pressed={showFlat} onClick={() => setFlat(true)}>Flat map</button>
+          </div>
+          <button className={`${choice(false)} ml-auto`} onClick={() => setLarge(!large)}>{large ? 'Close full view (Esc)' : 'Full view'}</button>
+        </div>
+        {failed && !flat && <p role="status" className="mb-2 text-dim">This browser cannot show the 3D city, so you see the flat map. ({failed})</p>}
+        <div ref={frame} className={`relative ${large && !showFlat ? 'min-h-0 flex-1' : ''}`}>
+          {showFlat ? <FlatMap {...view} /> : (
+            <Suspense fallback={<p className="grid aspect-[3/2] place-items-center text-dim">Loading the 3D view…</p>}>
+              <CityView {...view} playing={playing} large={large} onFail={setFailed} />
+            </Suspense>
+          )}
+          {tip && hover && (() => {
+            const left = hover.x / (frame.current?.clientWidth || 1), low = hover.y < 40
+            return (
+              <p className="pointer-events-none absolute z-10 w-max max-w-56 border border-line bg-panel px-2 py-1 text-xs"
+                style={{ left: hover.x, top: hover.y, transform: `translate(${left > 0.7 ? '-100%' : left < 0.3 ? '0' : '-50%'}, ${low ? '1.75rem' : 'calc(-100% - 6px)'})` }}>{tip}</p>
+            )
+          })()}
+        </div>
+        <p className="mt-2 text-xs text-dim">{showFlat
+          ? 'Color: people work there. Outline: empty. Dashes: being built. Gray squares: homes. Click a marker for details.'
+          : 'Drag to move, right-drag to turn, click the city and then scroll to zoom. On a phone, use two fingers. Click a letter for details.'}</p>
       </div>
-      <p className="mt-2 text-xs text-dim">Color: people work there. Outline: empty. Dashes: being built. Gray squares: homes. Click a marker for details.</p>
+      <div className={large ? 'lg:w-96 lg:shrink-0 lg:overflow-y-auto' : ''}>
 
       {site && (
         <div className="mt-2 border border-ink p-3">
@@ -165,9 +132,23 @@ export function MapView({ map, world, openCitizen }: { map: WorldMap; world: Wor
         })}</tbody>
       </table>
       <p className="mt-1 min-h-5 text-xs text-dim">
-        {only ? <button className="underline underline-offset-2" onClick={() => setOnly(null)}>Show all workplaces on the map</button>
-          : homesBuilding ? `${homesBuilding} ${homesBuilding === 1 ? 'home is' : 'homes are'} being built.` : 'Click a row to show only that kind on the map.'}
+        {only ? <button className="underline underline-offset-2" onClick={() => setOnly(null)}>Show all workplaces</button>
+          : homesBuilding ? `${homesBuilding} ${homesBuilding === 1 ? 'home is' : 'homes are'} being built.` : 'Click a row to show only that kind.'}
       </p>
+      {!showFlat && (
+        <details className="mt-1 text-xs text-dim">
+          <summary className="cursor-pointer hover:text-ink">What the 3D city shows</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            <li>Each house is one home. Gray houses are empty. Each tent is one person without a home. A cell shows at most 25 of them.</li>
+            <li>A colored letter and base: people work there. Gray base: nobody works there. Brown walls: bad condition.</li>
+            <li>A farm grows crops on as many fields as it has workers for. Smoke: a power plant or a factory has workers.</li>
+            <li>Construction sites grow in three steps, from the real progress.</li>
+            <li>Cars take the trips to work that people really make, at most 80 at a time. Their pace is not to scale.</li>
+            <li>Roads, trees and the shape of each house are decoration. The simulation counts distance, not roads.</li>
+          </ul>
+        </details>
+      )}
+      </div>
     </div>
   )
 }

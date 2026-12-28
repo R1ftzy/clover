@@ -7,7 +7,11 @@ export interface Site {
 }
 export interface WorldState {
   name: string; market: boolean; population: number; latest: Row | null
-  store: Record<string, number>; sites: Site[]; homes: [number, number][]; audit: string
+  store: Record<string, number>; sites: Site[]; audit: string
+  homes: [cell: number, people: number][]
+  houses: [id: number, cell: number, residents: number][]
+  camps: [cell: number, people: number][]          // people without a home
+  commutes: [homeCell: number, site: number, workers: number][]
 }
 export interface State {
   day: number; endDay: number; playing: boolean; speed: number; seedText: string; population: number; worlds: WorldState[]

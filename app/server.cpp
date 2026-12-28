@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <map>
 #include <stdexcept>
+#include <utility>
 
 #include "config_json.hpp"
 
@@ -91,9 +93,23 @@ json Runner::stateLocked() const {
         json homes = json::array();
         for (size_t i = 0; i < people.size(); ++i)
             if (people[i]) homes.push_back({i, people[i]});
+        // For the 3D view: each home, people without a home, and who travels where to work.
+        json houses = json::array(), camps = json::array(), commutes = json::array();
+        const std::vector<int> residents = w.residents();
+        for (const Home& h : w.homes) houses.push_back({h.id, h.cell, residents[h.id]});
+        std::map<int, int> outside;
+        std::map<std::pair<int, int>, int> travel;
+        for (int id : w.living) {
+            const Citizen& c = w.citizens[id];
+            if (c.dwelling < 0) ++outside[c.home];
+            if (c.site >= 0) ++travel[{c.home, c.site}];
+        }
+        for (const auto& [cell, n] : outside) camps.push_back({cell, n});
+        for (const auto& [way, n] : travel) commutes.push_back({way.first, way.second, n});
         worlds.push_back({{"name", w.rules.name}, {"market", w.rules.allocation == Allocation::Market}, {"population", w.living.size()},
                           {"latest", w.history.empty() ? json() : rowToJson(w.history.back())},
-                          {"store", stockJson(w.store)}, {"sites", sites}, {"homes", homes}, {"audit", w.audit()}});
+                          {"store", stockJson(w.store)}, {"sites", sites}, {"homes", homes},
+                          {"houses", houses}, {"camps", camps}, {"commutes", commutes}, {"audit", w.audit()}});
     }
     return {{"day", sim_->day()}, {"endDay", config_.days}, {"playing", playing_}, {"speed", speed_},
             {"seed", config_.seed}, {"seedText", std::to_string(config_.seed)},
