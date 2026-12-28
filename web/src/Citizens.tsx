@@ -14,6 +14,7 @@ function People({ people, open }: { people: (Person | null)[]; open: (id: number
   return <span className="flex flex-wrap gap-x-3">{known.map((p) => <Link key={p.id} person={p} open={open} />)}</span>
 }
 
+const moved = (by: number) => Math.abs(by) >= 0.005
 type Order = 'name' | 'age' | 'occupation' | 'money' | 'happiness'
 const columns: [Order, string][] = [['name', 'Name'], ['age', 'Age'], ['occupation', 'Work'], ['money', 'Cash'], ['happiness', 'Happiness']]
 
@@ -61,7 +62,7 @@ export function Citizens({ names, markets, day, run, pick, setPick }: { names: s
   const facts: [string, React.ReactNode][] = one ? [
     ['Age', `${one.age}${one.alive ? '' : `, died: ${one.cause}`}`],
     ['Work', one.occupation ? `${one.occupation}, site ${one.site}` : 'none'],
-    ['Goal', one.goal],
+    ['Goal', `${one.goal}${one.decisions[0] ? ` (${one.decisions[0].why})` : ''}`],
     ['Money', market ? `${show(one.money)} coins in cash, ${show(one.savings)} in the bank` : 'not used in this world'],
     ['Home', one.dwelling === null ? 'homeless' : `home ${one.dwelling}`],
     ['Owns homes', one.ownedHomes.map((h) => `home ${h.id}${h.debt ? ` (debt ${show(h.debt)})` : ''}`).join(', ') || 'none'],
@@ -126,7 +127,19 @@ export function Citizens({ names, markets, day, run, pick, setPick }: { names: s
               </dl>
               <div className="mt-4 grid gap-x-8 gap-y-4 lg:grid-cols-2">
                 <Bars title="Life now, 0 to 100" values={levels} />
-                <Bars title="Character, 0 to 100" values={Object.entries(one.traits)} />
+                <Bars title="Character now, 0 to 100 (from birth)" values={Object.entries(one.mind).map(([k, v]) => [moved(v - one.traits[k]!) ? `${k} (${(one.traits[k]! * 100).toFixed(0)})` : k, v])} />
+                {one.memories.length > 0 && <Bars title="Memories, 0 to 100, they fade" values={one.memories.map((m) => [m.kind, m.strength])} />}
+                {one.decisions.length > 0 && (
+                  <div>
+                    <h4 className="mb-1 font-semibold">Why this goal, newest first</h4>
+                    <ol className="space-y-1">
+                      {one.decisions.slice(0, 5).map((d) => (
+                        <li key={d.day}><span className="font-mono text-xs text-dim">{date(d.day)}</span><br />{d.goal} <span className="font-mono text-xs">{d.score.toFixed(2)}</span>: {d.why}.
+                          <span className="text-dim"> Second choice: {d.other} <span className="font-mono text-xs">{d.otherScore.toFixed(2)}</span></span></li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
               <h4 className="mt-4 mb-1 font-semibold">History, newest first</h4>
               <ol>

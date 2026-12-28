@@ -11,7 +11,7 @@ endif()
 # The engine has no dependencies. It knows nothing about JSON, HTTP or files.
 add_library(civ STATIC
   engine/src/builder.cpp engine/src/building.cpp engine/src/config.cpp engine/src/market.cpp
-  engine/src/metrics.cpp engine/src/plan.cpp engine/src/world.cpp)
+  engine/src/metrics.cpp engine/src/mind.cpp engine/src/plan.cpp engine/src/world.cpp)
 target_include_directories(civ PUBLIC engine/include PRIVATE engine/src)
 if(MSVC)
   target_compile_options(civ PUBLIC /W4 /fp:precise /utf-8)
@@ -47,7 +47,7 @@ if(BUILD_TESTING)
     URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz
     URL_HASH SHA256=c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c)
   FetchContent_MakeAvailable(Catch2)
-  add_executable(civ_tests tests/test_economy.cpp tests/test_world.cpp tests/test_building.cpp tests/test_app.cpp)
+  add_executable(civ_tests tests/test_economy.cpp tests/test_world.cpp tests/test_building.cpp tests/test_app.cpp tests/test_mind.cpp)
   target_link_libraries(civ_tests PRIVATE civapp Catch2::Catch2WithMain)
   list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
   include(Catch)

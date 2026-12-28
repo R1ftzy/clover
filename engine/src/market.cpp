@@ -186,7 +186,7 @@ private:
     static double meanRent(const World& w) { return toCoins(w.marketRent); }
     // A part of the savings each week; patient people spend less.
     static Money comfortBudget(const Citizen& c) {
-        return static_cast<Money>(static_cast<double>(funds(c)) * (kWeek / (60 + 240 * c.traits.patience)));
+        return static_cast<Money>(static_cast<double>(funds(c)) * (kWeek / (60 + 240 * c.mind.patience)));
     }
 
     // ---- bank ---------------------------------------------------------------
@@ -262,7 +262,7 @@ private:
         const Money cash = std::min(p.debt, p.account.money);
         w.pay("seized", p.account, who(p), w.bank.account, kBank, cash);
         settlePart(cash);
-        if (p.owner >= 0) w.note(w.citizens[p.owner], "lost a property to the bank");
+        if (p.owner >= 0) { w.note(w.citizens[p.owner], "lost a property to the bank"); w.remember(w.citizens[p.owner], Memory::LostSavings, 0.4); }
         int buyer = -1;
         for (int id : w.living)
             if (id != p.owner && w.adult(w.citizens[id]) && (buyer < 0 || funds(w.citizens[id]) > funds(w.citizens[buyer]))) buyer = id;
@@ -310,7 +310,10 @@ private:
             ++b.failures;
             ++w.monthBankFailures;
             for (int id : w.living)
-                if (w.citizens[id].deposit > 0) w.note(w.citizens[id], "lost savings when the bank failed");
+                if (w.citizens[id].deposit > 0) {
+                    w.note(w.citizens[id], "lost savings when the bank failed");
+                    w.remember(w.citizens[id], Memory::LostSavings, 0.5);
+                }
         } else if (b.deposits > 0 && equity > b.deposits / 10) {
             scaleDeposits(w, 1 + 0.25 * (toCoins(equity) / toCoins(b.deposits) - 0.1));  // the savers own the bank
         }
@@ -534,10 +537,10 @@ private:
             for (int id : people) {
                 Citizen& c = w.citizens[id];
                 if (c.guardian >= 0 || w.age(c) < 18 || w.age(c) > 75) continue;
-                if (yearly / price < w.bank.rate + 0.05 + 0.25 * (1 - c.traits.risk)) continue;
+                if (yearly / price < w.bank.rate + 0.05 + 0.25 * (1 - c.mind.risk)) continue;
                 const double own = std::min(price, toCoins(funds(c)) * 0.6);
                 if (own < price * (1 - w.rules.maxLoanShare)) continue;
-                if (!w.rngEconomy.chance(0.2 + 0.6 * c.traits.ambition)) continue;
+                if (!w.rngEconomy.chance(0.2 + 0.6 * c.mind.ambition)) continue;
                 const Money loan = coins(price - own);
                 if (loan > 0 && !canLend(w, loan)) continue;
                 const int id2 = stalled >= 0 ? stalled : w.startProject(target, id);
@@ -713,12 +716,12 @@ private:
             }
             // People with savings can wait for a better offer. People without savings
             // take any pay, because no pay is worse.
-            const double reserve = need * 1.2 * std::min(1.0, savedDays / 90);
+            const double reserve = need * 1.2 * std::min(1.0, savedDays / 90) * (c.goal == Goal::FindWork ? 1 - 0.3 * std::min(1.0, w.params.goalEffect) : 1.0);
             double best = reserve;
             if (c.site >= 0) {
                 const double now = toCoins(w.sites[c.site].wage);
                 if (now < reserve * 0.8) w.leaveJob(c, "quit: the wage was too low");
-                else if (w.rngEconomy.chance(0.05 + 0.15 * c.traits.ambition)) best = now * 1.1;
+                else if (w.rngEconomy.chance(0.05 + 0.15 * c.mind.ambition)) best = now * 1.1;
                 else { ++employed; continue; }
             }
             Site* pick = nullptr;
@@ -834,7 +837,7 @@ private:
             for (int id : people) {
                 Citizen& c = w.citizens[id];
                 if (!w.canWork(c) || c.guardian >= 0 || funds(c) < capital * 3 / 2) continue;
-                if (!w.rngEconomy.chance(c.traits.risk * c.traits.ambition)) continue;
+                if (!w.rngEconomy.chance(c.mind.risk * c.mind.ambition)) continue;
                 if (s.owner >= 0 && s.owner != id) {
                     Citizen& old = w.citizens[s.owner];
                     spend(w, "site purchase", c, old.account, who(old), capital / 10);

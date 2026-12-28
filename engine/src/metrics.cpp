@@ -47,6 +47,7 @@ const std::array<MetricInfo, kMetrics>& metricInfo() {
         {"bank_failures", "Bank failures", "per month", "Times in the month that savers lost money because the bank owed more than it had. Not applicable without a market."},
         {"informal_trade", "Barter", "base coins per day", "Rations that people swapped directly, both sides at base prices / 30."},
         {"theft", "Theft from work", "base coins per day", "Output that workers took home without permission, at base prices / 30."},
+        {"trust", "Trust in others", "0 to 1", "Mean trust of adults after memories: the trait from birth, less after hunger, theft or lost savings, more after help."},
     }};
     return info;
 }
@@ -155,6 +156,7 @@ MetricRow measure(const World& w) {
 
     std::vector<double> wealth, consumption;
     double happy = 0, health = 0, motivation = 0, wages = 0;
+    double trust = 0;
     int employed = 0, jobless = 0, hungry = 0, homeless = 0;
     for (int id : w.living) {
         const Citizen& c = w.citizens[id];
@@ -163,6 +165,7 @@ MetricRow measure(const World& w) {
         happy += c.happiness;
         homeless += c.dwelling < 0;
         health += c.health;
+        if (w.adult(c)) trust += c.mind.trust;
         if (w.adult(c)) wealth.push_back(std::max(0.0, worth(c.account) + toCoins(c.deposit) / level + business[id]));
         double used = 0;
         for (int r = 0; r < kResources; ++r) used += toUnits(c.monthUse[r]) * kBasePrice[r];
@@ -198,6 +201,7 @@ MetricRow measure(const World& w) {
     m[BankFailures] = market ? w.monthBankFailures : kNone;
     m[InformalTrade] = w.monthBarter / kMonth;
     m[Theft] = w.monthStolen / kMonth;
+    m[Trust] = wealth.empty() ? 0 : trust / static_cast<double>(wealth.size());
     return row;
 }
 

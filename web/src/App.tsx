@@ -10,7 +10,7 @@ const steps: [string, number][] = [['+1 day', 1], ['+1 month', 30], ['+1 year', 
 const glance = ['population', 'happiness', 'food_insecurity', 'real_gdp_per_capita', 'consumption_gini', 'unemployment']
 const topics: [string, string[]][] = [
   ['Overview', glance],
-  ['Daily life', ['happiness', 'health', 'food_insecurity', 'food_stock_days', 'homeless', 'places_per_person']],
+  ['Daily life', ['happiness', 'health', 'food_insecurity', 'food_stock_days', 'homeless', 'places_per_person', 'trust']],
   ['People', ['population', 'births', 'deaths', 'hunger_deaths', 'infant_deaths', 'age_at_death']],
   ['Work and output', ['real_gdp_per_capita', 'real_gdp', 'productivity', 'unemployment', 'motivation', 'open_sites', 'workplaces', 'investment', 'condition']],
   ['Inequality', ['consumption_gini', 'wealth_gini', 'median_wealth']],

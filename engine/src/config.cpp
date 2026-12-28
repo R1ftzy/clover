@@ -41,6 +41,8 @@ std::string validate(const ExperimentConfig& c) {
         if (x < 0 || x > 1) return "a rate or chance must be 0 to 1";
     for (double x : {p.siteLabor, p.siteMaterials, p.siteGoods, p.homeLabor, p.homeMaterials, p.homeGoods})
         if (x <= 0) return "building costs must be above 0";
+    if (p.memoryEffect < 0 || p.memoryEffect > 3 || p.goalEffect < 0 || p.goalEffect > 3 || p.memoryYears < 0.1)
+        return "memoryEffect and goalEffect must be 0 to 3, memoryYears 0.1 or more";
     if (p.homePlaces < 1 || p.siteBuilders < 1 || p.homeBuilders < 1) return "homes need places and projects need builders";
     for (const Rules& r : c.worlds) {
         if (r.taxRate < 0 || r.taxRate >= 1) return r.name + ": taxRate must be 0 to below 1";

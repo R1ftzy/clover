@@ -236,9 +236,10 @@ void World::steal() {
         for (int id : s.workers) {
             Citizen& c = citizens[id];
             const double fed = std::min(c.nutrition, c.hydration);
-            if (!rngSocial.chance(params.theftChance * (1 - c.traits.altruism) * (1 - c.traits.trust) * (1 + 2 * (1 - fed)))) continue;
+            if (!rngSocial.chance(params.theftChance * (1 - c.mind.altruism) * (1 - c.mind.trust) * (1 + 2 * (1 - fed)))) continue;
             const Qty q = std::min(s.account.stock[s.output], units(s.outputPerWorker));
             give("theft", s.account, {PartyKind::Site, s.id}, c.account, {PartyKind::Citizen, id}, s.output, q);
+            if (q > 0 && s.owner >= 0 && s.owner != id) remember(citizens[s.owner], Memory::Robbed, 0.05);
             monthStolen += toUnits(q) * kBasePrice[s.output];
         }
     }
@@ -257,7 +258,7 @@ void World::barter() {
         return toUnits(c.account.stock[r]) / std::max(0.01, use * share[c.id]);
     };
     auto worth = [&](const Citizen& c, Resource r) {
-        return kBasePrice[r] * (r == Goods ? 0.5 + c.traits.ambition : 1.0) / (2 + days(c, r));
+        return kBasePrice[r] * (r == Goods ? 0.5 + c.mind.ambition : 1.0) / (2 + days(c, r));
     };
     for (size_t i = 0; i + 1 < people.size(); i += 2) {
         Citizen& a = citizens[people[i]];

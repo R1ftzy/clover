@@ -104,6 +104,11 @@ struct Params {
     double marriageChance = 0.06;    // per month for a single adult who looks
     double birthChance = 0.045;      // per month for a couple that wants a child
     double illnessChance = 1.0 / 720;// per day
+
+    // What people live through changes their choices. 0 turns an effect off.
+    double memoryEffect = 1;
+    double memoryYears = 3;          // after this time a memory is half as strong
+    double goalEffect = 1;
 };
 
 struct ExperimentConfig {

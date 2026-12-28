@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 | [Foundation](#milestone-1-foundation-done) | Done |
 | 2 | [Economic depth](#milestone-2-economic-depth-done) | Done |
-| 3 | [Citizen intelligence](#milestone-3-citizen-intelligence-next) | Next |
+| 3 | [Citizen intelligence](#milestone-3-citizen-intelligence-in-progress) | In progress |
 | 4 | [Cities](#milestone-4-cities) | To do |
 | 5 | [Politics](#milestone-5-politics) | To do |
 | 6 | [Money and markets](#milestone-6-money-and-markets) | To do |
@@ -152,14 +152,15 @@ Do not read this as a result about the two systems. The gap comes from the rules
 - The quantity of money is fixed, so prices and wages in coins fall as the population grows.
 - The sensitivity test changes one value at a time and skips values that are 0, such as the tax rate.
 
-## Milestone 3: citizen intelligence (next)
+## Milestone 3: citizen intelligence (in progress)
 
 Goal: what a person has lived through changes what they do.
 
 **Memory and goals**
-- [ ] Memories of important events: hunger, job loss, theft, help, a death in the family. They fade with time.
-- [ ] Memories change trust, risk tolerance and choices. Today traits never change after birth.
-- [ ] Goals drive behavior. Today `goal` is only a label. Goals: wealth, work, family, education, influence, housing, quality of life, helping others, survival.
+- [x] Memories of important events: hunger, job loss, theft, help, a death in the family. They fade with time.
+- [x] Memories change trust, risk tolerance and choices. The traits from birth stay as the base.
+- [x] Goals drive behavior: wealth, work, family, housing, quality of life, helping others, survival. Each change of goal is recorded with its reason and the second choice.
+- [ ] Two more goals: education (with the schools below) and influence (with milestone 5)
 - [ ] One utility-based choice for routine actions, with the reasons recorded for the decision history
 
 **Relationships**
@@ -182,6 +183,20 @@ Goal: what a person has lived through changes what they do.
 - [ ] An LLM never touches accounting or time. Answers are stored with the run, so it can be repeated exactly.
 
 New measures: crime, literacy, education, social mobility, poverty.
+
+First results with memories and goals, 20 seeds, 100 years (standard deviation in brackets):
+
+| | Market, off | Market, on | Plan, off | Plan, on |
+|---|---|---|---|---|
+| Population | 739 (84) | 764 (107) | 851 (75) | 881 (104) |
+| Output per person | 1.75 (0.09) | 1.75 (0.07) | 2.05 (0.06) | 2.06 (0.06) |
+| Short of food | 19 % (9) | 17 % (7) | 0 % | 0 % |
+| Happiness | 0.81 (0.02) | 0.81 (0.02) | 0.90 (0.00) | 0.90 (0.00) |
+| Trust in others | 0.50 (0.01) | 0.53 (0.02) | 0.50 (0.01) | 0.50 (0.01) |
+| Theft from work | 5.3 (0.7) | 4.1 (0.7) | 6.7 (0.5) | 5.7 (0.6) |
+| Hunger deaths, whole run | 3.6 | 8.0 | 0.7 | 0.5 |
+
+The large measures hardly move. Trust rises in the market world. A likely cause is that shortages lead to more gifts, and each gift is a memory of help. No separate test has checked this yet.
 
 Done when: the same person with different memories chooses differently in a test, and runs without an LLM stay reproducible.
 

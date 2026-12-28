@@ -13,9 +13,12 @@ namespace civ {
 
 enum class Sex : std::uint8_t { Female, Male };
 enum class Cause : std::uint8_t { None, AgeOrIllness, Hunger, Thirst };
-enum class Goal : std::uint8_t { Survive, FindWork, StartFamily, AcquireWealth, HelpOthers, ImproveLife };
+enum class Goal : std::uint8_t { Survive, FindWork, GetHome, StartFamily, AcquireWealth, HelpOthers, ImproveLife };
+enum class Memory : std::uint8_t { Hunger, Jobless, Homeless, Robbed, LostSavings, Help, Grief, Count };
+constexpr int kMemories = static_cast<int>(Memory::Count);
 const char* name(Cause);
 const char* name(Goal);
+const char* name(Memory);
 
 struct Personality {
     double ambition, risk, altruism, aggression, sociability, patience, trust;
@@ -24,6 +27,14 @@ struct Personality {
 struct LifeEvent {
     int day;
     std::string text;
+};
+
+// Why a person took a goal: the best and the second best choice with their scores.
+struct Decision {
+    int day;
+    Goal goal, other;
+    double score, otherScore;
+    const char* why;
 };
 
 struct Citizen {
@@ -40,7 +51,10 @@ struct Citizen {
     std::vector<int> children;
     std::vector<int> friends;
 
-    Personality traits{};
+    Personality traits{};        // from birth, never changes
+    Personality mind{};          // the traits after memories and the goal; choices use this
+    std::array<double, kMemories> memory{};  // strength of each kind of memory, 0..1
+    std::array<int, kMemories> memoryDay{};  // the last time it happened
     double education = 0.5;      // 0..1
     int desiredChildren = 2;
     int pregnantUntil = -1;
@@ -66,6 +80,7 @@ struct Citizen {
     Stock monthUse{};            // consumed since the last metrics row
     Qty monthFoodNeed = 0;
     Goal goal = Goal::ImproveLife;
+    std::deque<Decision> decisions;
     std::deque<LifeEvent> history;
 };
 
@@ -225,6 +240,8 @@ public:
     void hire(Citizen&, Site&);
     void leaveJob(Citizen&, const std::string& why);
     void note(Citizen&, std::string text);
+    void remember(Citizen&, Memory, double strength);
+    double familyDrive(const Citizen&) const;  // changes the chance to find a partner or have a child
 
     std::vector<Household> households() const;
     std::vector<int> residents() const;  // people per home id
@@ -258,6 +275,9 @@ private:
     void eat();
     void mutualAid();
     void updateMinds();
+    void remind(Citizen&);      // fades old memories, adds what hurts now
+    void chooseGoal(Citizen&);
+    void shapeMind(Citizen&);
     void mortality();
     void die(Citizen&, Cause);
     void births();

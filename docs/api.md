@@ -9,7 +9,7 @@
 | `GET /api/history?world=&since=` | Monthly rows after day `since` |
 | `GET /api/metrics` | Key, label, unit and definition of each measure |
 | `GET /api/citizens?world=&q=&limit=` | Living citizens, or a search by name or number (up to 500) |
-| `GET /api/citizen?world=&id=` | One citizen: state, traits, family, friends, home, savings, businesses, owned homes, history |
+| `GET /api/citizen?world=&id=` | One citizen: state, traits from birth (`traits`) and after memories and goal (`mind`), `memories`, the last 12 changes of goal with both scores (`decisions`), family, friends, home, savings, businesses, owned homes, history |
 | `GET /api/journal?world=&limit=` | Last transactions, newest first (up to 2,000) |
 | `POST /api/control` | Runs a command, then answers like `/api/state` |
 

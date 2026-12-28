@@ -14,7 +14,7 @@ enum Metric {
     MedianWealth, WealthGini, ConsumptionGini, Happiness, Health, Motivation,
     FoodPrice, MeanWage, OpenSites,
     Workplaces, Condition, Investment, Homeless, PlacesPerPerson, Rent, InterestRate, Debt, BankFailures,
-    InformalTrade, Theft, kMetrics
+    InformalTrade, Theft, Trust, kMetrics
 };
 
 struct MetricInfo {

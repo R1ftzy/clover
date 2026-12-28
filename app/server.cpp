@@ -26,6 +26,11 @@ json partyJson(const Party& p) {
     static const char* kinds[] = {"nature", "citizen", "site", "store", "home", "bank"};
     return {{"kind", kinds[static_cast<int>(p.kind)]}, {"id", p.id}};
 }
+json traitsJson(const Personality& p) {
+    return {{"ambition", p.ambition}, {"risk tolerance", p.risk}, {"altruism", p.altruism}, {"aggression", p.aggression},
+            {"sociability", p.sociability}, {"patience", p.patience}, {"trust", p.trust}};
+}
+
 json briefJson(const World& w, const Citizen& c) {
     return {{"id", c.id}, {"name", c.name}, {"alive", c.alive},
             {"age", c.alive ? w.age(c) : (c.deathDay - c.birthDay) / kYear}, {"sex", c.sex == Sex::Female ? "female" : "male"},
@@ -169,6 +174,11 @@ json Runner::citizen(int world, int id) {
     };
     json events = json::array(), owned = json::array();
     for (auto e = c.history.rbegin(); e != c.history.rend(); ++e) events.push_back({{"day", e->day}, {"text", e->text}});
+    json memories = json::array(), decisions = json::array();
+    for (int m = 0; m < kMemories; ++m)
+        if (c.memory[m] >= 0.01) memories.push_back({{"kind", name(static_cast<Memory>(m))}, {"strength", c.memory[m]}, {"lastDay", c.memoryDay[m]}});
+    for (auto d = c.decisions.rbegin(); d != c.decisions.rend(); ++d)
+        decisions.push_back({{"day", d->day}, {"goal", name(d->goal)}, {"why", d->why}, {"score", d->score}, {"other", name(d->other)}, {"otherScore", d->otherScore}});
     json homes = json::array();
     for (const Home& h : w.homes)
         if (h.owner == id) homes.push_back({{"id", h.id}, {"rent", toCoins(h.rent)}, {"debt", toCoins(h.debt)}});
@@ -181,9 +191,7 @@ json Runner::citizen(int world, int id) {
                 {"spouse", person(c.spouse)}, {"children", people(c.children)}, {"friends", people(c.friends)},
                 {"site", c.site < 0 ? json() : json(c.site)}, {"businesses", owned}, {"ownedHomes", homes}, {"savings", toCoins(c.deposit)}, {"space", c.space},
                 {"dwelling", c.dwelling < 0 ? json() : json(c.dwelling)}, {"events", events},
-                {"traits", {{"ambition", c.traits.ambition}, {"risk tolerance", c.traits.risk}, {"altruism", c.traits.altruism},
-                            {"aggression", c.traits.aggression}, {"sociability", c.traits.sociability},
-                            {"patience", c.traits.patience}, {"trust", c.traits.trust}}}});
+                {"traits", traitsJson(c.traits)}, {"mind", traitsJson(c.mind)}, {"memories", memories}, {"decisions", decisions}});
     return out;
 }
 

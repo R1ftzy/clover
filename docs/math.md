@@ -119,7 +119,7 @@ $$\text{motivation} \mathrel{+}= 0.1\left(\frac{\text{ambition}\cdot R_{own} + \
 
 $w$ is the income from work this week, $o$ is other income this week and $m$ is money. $R_{own}$ is 1 for a person who has nothing.
 
-$$\text{stress} \mathrel{+}= 0.2\big(\min(1,\; 0.6(1-f) + 0.3\,[\text{jobless}] + 0.2\,[\text{ill}]) - \text{stress}\big)$$
+$$\text{stress} \mathrel{+}= 0.2\big(\min(1,\; 0.6(1-f) + 0.3\,[\text{jobless}] + 0.2\,[\text{ill}] + 0.3\,E\,m_{\text{death}}) - \text{stress}\big)$$
 
 $$\text{happiness} = 0.30f + 0.20\,\text{health} + 0.20\,\text{comfort} + 0.15\,\text{belonging} + 0.15(1 - \text{stress})$$
 
@@ -128,6 +128,64 @@ $$\text{belonging} = \min(1,\; 0.5\,[\text{partner or guardian}] + 0.125 \cdot \
 **Education**, once a week from age 6 to 15:
 
 $$\text{education} \mathrel{+}= 0.004\left(\Big(0.5\,\text{guardian's education} + 0.5\,\tfrac{\text{ambition} + \text{patience}}{2} + 0.05\Big) f - \text{education}\right)$$
+
+### Memories
+
+Each person has one strength $m_k$ from 0 to 1 for each kind of memory $k$. When something happens with force $x$:
+
+$$m_k \mathrel{+}= (1 - m_k)\,x$$
+
+Once a week each memory fades: $m_k \mathrel{\cdot}= 2^{-7/(360\,Y)}$, with $Y$ = `memoryYears` (3), the time until it is half as strong.
+
+| Memory | When | Force $x$ |
+|---|---|---|
+| Hunger | each week with nutrition below 0.8 | $0.6\,(0.8 - \text{nutrition})$ |
+| No work | each fourth week in a row without work | 0.2 |
+| No home | each week | 0.04 |
+| Theft | a worker steals from the person's business | 0.05 |
+| Lost savings | the bank fails, or takes a property | 0.5, or 0.4 |
+| Help | each gift of food or water | 0.1 |
+| A death | partner or child, parent, friend | 0.8, 0.4, 0.2 |
+
+The traits from birth never change. Choices use a second set, the mind. With $E$ = `memoryEffect` (1) and $G$ = `goalEffect` (1):
+
+$$\text{mind} = \Big[\text{traits} + E\sum_k m_k\,\Delta_k + G\,\Delta_{\text{goal}}\Big]_0^1$$
+
+| $\Delta$ | Ambition | Risk | Altruism | Sociability | Patience | Trust |
+|---|---|---|---|---|---|---|
+| Hunger | | -0.2 | | | +0.2 | -0.1 |
+| No work | +0.1 | -0.2 | | | +0.1 | |
+| No home | +0.1 | | | | +0.1 | -0.1 |
+| Theft | | | -0.2 | | | -0.4 |
+| Lost savings | | -0.4 | | | | -0.3 |
+| Help | | | +0.2 | +0.1 | | +0.3 |
+| A death | | -0.1 | | -0.15 | | |
+| Goal: survive | | | -0.3 | | +0.3 | |
+| Goal: find work, or get a better home | | | | | +0.2 | |
+| Goal: start a family | | | | +0.2 | | |
+| Goal: acquire wealth | +0.15 | +0.1 | | | +0.15 | |
+| Goal: help others | | | +0.2 | | | |
+| Goal: improve quality of life | | | | | -0.2 | |
+
+The mind changes work motivation, theft, gifts, barter, weekly spending, the search for a better job, investments, new businesses and new friends. In the planned world some of these choices do not exist, so memories have fewer ways to act there. Partners are still matched by the traits from birth.
+
+### Goals
+
+Each week a person scores each goal and takes the highest. The present goal gets 0.1 extra, so that small changes do not matter. $f$ is as above.
+
+| Goal | Score |
+|---|---|
+| Survive | $3(1-f) + 0.3\,E\,m_{\text{hunger}}$ |
+| Find work (only without work) | $0.8 + 0.2\,E\,m_{\text{no work}}$ |
+| Get a better home | $0.9(1-\text{space}) + 0.3\,E\,m_{\text{no home}}$ |
+| Start a family (single and 18 to 44, or a couple that wants another child) | $0.35 + 0.35\,\text{sociability} - 0.3\,E\,m_{\text{death}}$ |
+| Acquire wealth | $0.8\,\text{ambition} + 0.2\,E\,(m_{\text{hunger}} + m_{\text{no work}})$ |
+| Help others | $0.8\,\text{altruism} + 0.3\,E\,(m_{\text{help}} - m_{\text{theft}})$ |
+| Improve quality of life | $0.2 + 0.4(1-\text{comfort})$ |
+
+Children under 16 can only choose survive or quality of life, and a goal does not change their mind. Two goals also act directly: a person who wants a family looks for a partner and has children with a chance times $1 + 0.5G$, and others with $1 - 0.2G$. A person who looks for work accepts a wage 30 % lower.
+
+With $E = G = 0$ a run gives the same hashes as before milestone 3. All numbers in this section are assumptions, not a fit to real data.
 
 ## 7. Family and friends
 

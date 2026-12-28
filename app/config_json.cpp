@@ -106,6 +106,9 @@ void fields(Io& io, Params& p) {
     io("siteRepairGoods", p.siteRepairGoods);
     io("homeRepairGoods", p.homeRepairGoods);
     io("theftChance", p.theftChance);
+    io("memoryEffect", p.memoryEffect);
+    io("memoryYears", p.memoryYears);
+    io("goalEffect", p.goalEffect);
 }
 
 template <class Io>

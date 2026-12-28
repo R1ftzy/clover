@@ -27,7 +27,9 @@ export interface Citizen extends Brief {
   comfort: number; motivation: number; stress: number; mother: Person | null; father: Person | null; spouse: Person | null
   children: Person[]; friends: Person[]; site: number | null; savings: number; space: number; dwelling: number | null; ownedHomes: { id: number; rent: number; debt: number }[]
   businesses: { id: number; output: string; open: boolean }[]
-  events: { day: number; text: string }[]; traits: Record<string, number>
+  events: { day: number; text: string }[]; traits: Record<string, number>; mind: Record<string, number>
+  memories: { kind: string; strength: number; lastDay: number }[]
+  decisions: { day: number; goal: string; why: string; score: number; other: string; otherScore: number }[]
 }
 
 async function read<T>(response: Response): Promise<T> {

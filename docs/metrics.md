@@ -36,6 +36,7 @@ The engine writes one row per 30 days. `engine/src/metrics.cpp` holds these defi
 | `bank_failures` | Bank failures | per month | Times in the month that savers lost money because the bank owed more than it had. Not applicable without a market. |
 | `informal_trade` | Barter | base coins per day | Rations that people swapped directly, both sides at base prices / 30. |
 | `theft` | Theft from work | base coins per day | Output that workers took home without permission, at base prices / 30. |
+| `trust` | Trust in others | 0 to 1 | Mean trust of adults after memories: the trait from birth, less after hunger, theft or lost savings, more after help. |
 
 ## Formulas
 

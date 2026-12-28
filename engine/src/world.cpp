@@ -23,6 +23,7 @@ const char* name(Goal g) {
     switch (g) {
         case Goal::Survive: return "survive";
         case Goal::FindWork: return "find work";
+        case Goal::GetHome: return "get a better home";
         case Goal::StartFamily: return "start a family";
         case Goal::AcquireWealth: return "acquire wealth";
         case Goal::HelpOthers: return "help others";
@@ -313,9 +314,10 @@ void World::mutualAid() {
                 if (!d.alive || d.guardian >= 0) continue;
                 const Qty keep = units((r == Food ? params.foodNeed : params.waterNeed) * share[d.id] * 5);
                 if (d.account.stock[r] <= keep) continue;
-                if (!rngSocial.chance(d.traits.altruism + (k < kin ? 0.4 : 0.0))) continue;
+                if (!rngSocial.chance(d.mind.altruism + (k < kin ? 0.4 : 0.0))) continue;
                 const Qty q = std::min(7 * day - c.account.stock[r], d.account.stock[r] - keep);
                 give("gift", d.account, {PartyKind::Citizen, d.id}, c.account, {PartyKind::Citizen, id}, r, q);
+                remember(c, Memory::Help, 0.1);
             }
         }
     }
@@ -326,18 +328,20 @@ void World::mutualAid() {
 void World::updateMinds() {
     for (int id : living) {
         Citizen& c = citizens[id];
+        remind(c);
         const bool grown = adult(c);
         const double fed = std::min(c.nutrition, c.hydration);
         if (grown) {
             // The same formula in both worlds. The institution only says which part
             // of the reward is personal and which part is shared.
-            const double a = c.traits.ambition, b = c.traits.altruism;
+            const double a = c.mind.ambition, b = c.mind.altruism;
             const double target =
                 (a * economy_->ownReward(*this, c) + b * economy_->commonReward(*this, c)) / std::max(0.01, a + b);
             c.motivation += 0.1 * (target - c.motivation);
         }
         const bool jobless = c.joblessDays > 0;
-        const double strain = std::min(1.0, 0.6 * (1 - fed) + (jobless ? 0.3 : 0.0) + (c.sickUntil > day_ ? 0.2 : 0.0));
+        const double strain = std::min(1.0, 0.6 * (1 - fed) + (jobless ? 0.3 : 0.0) + (c.sickUntil > day_ ? 0.2 : 0.0) +
+                                             0.3 * params.memoryEffect * c.memory[static_cast<size_t>(Memory::Grief)]);
         c.stress += 0.2 * (strain - c.stress);
         int bonds = 0;
         for (int f : c.friends) bonds += citizens[f].alive;
@@ -345,13 +349,9 @@ void World::updateMinds() {
         const double belonging = std::min(1.0, (family ? 0.5 : 0.0) + 0.125 * bonds);
         c.happiness = 0.30 * fed + 0.20 * c.health + 0.20 * c.comfort + 0.15 * belonging + 0.15 * (1 - c.stress);
 
+        chooseGoal(c);
+        shapeMind(c);
         const int years = age(c);
-        c.goal = fed < 0.8                                            ? Goal::Survive
-                 : grown && jobless                                   ? Goal::FindWork
-                 : grown && c.spouse < 0 && years < 45                ? Goal::StartFamily
-                 : c.traits.altruism > 0.6                            ? Goal::HelpOthers
-                 : c.traits.ambition > 0.55                           ? Goal::AcquireWealth
-                                                                      : Goal::ImproveLife;
         c.weekIncomeWork = c.weekIncomeOther = 0;
 
         // Children learn from the home; hunger slows learning.
@@ -426,12 +426,17 @@ void World::die(Citizen& c, Cause cause) {
         heirs.push_back(c.spouse);
         citizens[c.spouse].spouse = -1;
         note(citizens[c.spouse], "lost their partner " + c.name);
+        remember(citizens[c.spouse], Memory::Grief, 0.8);
     }
     for (int k : c.children)
         if (citizens[k].alive) heirs.push_back(k);
     if (heirs.empty())
         for (int p : {c.mother, c.father})
             if (p >= 0 && citizens[p].alive) heirs.push_back(p);
+    for (int k : c.children) remember(citizens[k], Memory::Grief, 0.4);
+    for (int p : {c.mother, c.father})
+        if (p >= 0) remember(citizens[p], Memory::Grief, 0.8);
+    for (int f : c.friends) remember(citizens[f], Memory::Grief, 0.2);
     c.spouse = -1;
 
     // New guardians for the children this person fed.
@@ -439,7 +444,7 @@ void World::die(Citizen& c, Cause cause) {
     for (int id : living) {
         const Citizen& x = citizens[id];
         if (x.guardian < 0 && age(x) >= 18 && age(x) < 65 &&
-            (kindest < 0 || x.traits.altruism > citizens[kindest].traits.altruism))
+            (kindest < 0 || x.mind.altruism > citizens[kindest].mind.altruism))
             kindest = id;
     }
     for (int id : living) {
@@ -493,6 +498,7 @@ void World::births() {
         for (auto t : {&Personality::ambition, &Personality::risk, &Personality::altruism, &Personality::aggression,
                        &Personality::sociability, &Personality::patience, &Personality::trust})
             mix(t);
+        baby.mind = baby.traits;
         mum.pregnantUntil = -1;
         mum.children.push_back(baby.id);
         note(mum, "had a child, " + baby.name);
@@ -521,7 +527,7 @@ void World::socialLife() {
         if (age(c) < 18) continue;
 
         // Friends: mostly colleagues, otherwise somebody at random.
-        if (c.friends.size() < 8 && rngSocial.chance(0.15 * c.traits.sociability)) {
+        if (c.friends.size() < 8 && rngSocial.chance(0.15 * c.mind.sociability)) {
             int other = order[rngSocial.below(n)];
             if (c.site >= 0 && rngSocial.chance(0.7)) {
                 const auto& w = sites[c.site].workers;
@@ -530,7 +536,7 @@ void World::socialLife() {
             Citizen& o = citizens[other];
             if (other != id && age(o) >= 16 && o.friends.size() < 8 && !relatives(c, o) &&
                 std::find(c.friends.begin(), c.friends.end(), other) == c.friends.end() &&
-                rngSocial.chance((c.traits.trust + o.traits.trust) / 2)) {
+                rngSocial.chance((c.mind.trust + o.mind.trust) / 2)) {
                 c.friends.push_back(other);
                 o.friends.push_back(id);
             }
@@ -539,7 +545,7 @@ void World::socialLife() {
             std::erase_if(c.friends, [&](int f) { return !citizens[f].alive; });
 
         // Couples.
-        if (c.spouse < 0 && age(c) < 50 && rngSocial.chance(params.marriageChance)) {
+        if (c.spouse < 0 && age(c) < 50 && rngSocial.chance(params.marriageChance * familyDrive(c))) {
             int best = -1;
             double bestScore = 0.75;
             for (int k = 0; k < 12; ++k) {
@@ -578,7 +584,7 @@ void World::socialLife() {
             const double mouths = share[id] + share[o.id];
             const bool secure = std::min(c.nutrition, c.hydration) > 0.9 && toUnits(larder) > 4 * params.foodNeed * mouths &&
                                 toUnits(tank) > 4 * params.waterNeed * mouths;
-            if (kids < wanted && secure && rngSocial.chance(params.birthChance)) {
+            if (kids < wanted && secure && rngSocial.chance(params.birthChance * (familyDrive(c) + familyDrive(o)) / 2)) {
                 c.pregnantUntil = day_ + 270;
                 c.babyFather = c.spouse;
             }
@@ -652,6 +658,10 @@ std::uint64_t World::hash() const {
         for (int f : c.friends) num(f);
         real(c.space);
         num(c.deposit);
+        if (params.memoryEffect > 0 || params.goalEffect > 0) {  // without them this state changes nothing
+            for (double m : c.memory) real(m);
+            num(static_cast<int>(c.goal));
+        }
         account(c.account);
     }
     for (const Cell& c : cells) {

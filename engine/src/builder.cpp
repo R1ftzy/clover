@@ -29,6 +29,7 @@ Citizen WorldBuilder::person(World& w, Rng& rng) {
     c.name = makeName(rng);
     c.sex = rng.chance(0.5) ? Sex::Female : Sex::Male;
     c.traits = {rng.trait(), rng.trait(), rng.trait(), rng.trait(), rng.trait(), rng.trait(), rng.trait()};
+    c.mind = c.traits;
     c.education = rng.trait();
     // One draw per statement: the order inside one expression is up to the compiler.
     c.desiredChildren = 1 + rng.below(3);
