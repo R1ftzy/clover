@@ -1,0 +1,4 @@
+ambientCG by Lennart Demes, https://ambientcg.com
+Materials: Moss002, Ground023, Ground054, Ground048, Rock030, PavingStones070, Planks021
+Licence: Creative Commons Zero (CC0 1.0).
+Smaller copies in strips; the colours were changed to fit the 3D city.

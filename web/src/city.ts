@@ -1,72 +1,42 @@
 // The 3D view of one world. It only draws the state that the server sends:
 // it has no effect on the simulation. What each part means: docs/architecture.md.
 import {
-  BoxGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, Group, HemisphereLight, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, MeshLambertMaterial,
-  AdditiveBlending, MOUSE, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Raycaster, Scene, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
+  BoxGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DynamicDrawUsage, Fog, Group, HemisphereLight, InstancedMesh, MathUtils, Matrix4, MeshBasicMaterial, MeshLambertMaterial,
+  AdditiveBlending, MOUSE, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js'
 import { kinds, type Site, type WorldMap, type WorldState } from './api'
+import { instances, Layer, up, white } from './layer'
 import { Lens, natural, sunWay, time } from './light'
-import { type Art, type Model, type Models, roofs } from './models'
+import { type Art, type Models, roofs } from './models'
 import { buildRoads, type Roads } from './roads'
-import { type Card, Cards, plants } from './sprites'
-import { pick, Terrain } from './terrain'
+import { type Card, Cards } from './sprites'
+import { pick, reach, Terrain } from './terrain'
 
 export interface Look { world: WorldState; only: string | null; picked: number | null; moving: boolean; dark: boolean; ink: string; panel: string; colors: Record<string, string> }
 export interface Spot { cell: number; x: number; y: number }
 
 const maxWalkers = 160, homesPerCell = 25, labelSize = 18
-const houseNames = 'abcdefghikmoqs'.split('').map((c) => `building-type-${c}`)
+const houseNames = 'acefghikmoqs'.split('').map((c) => `building-type-${c}`)
 const factories = ['building-a', 'building-b', 'building-e', 'building-f', 'building-t', 'building-o']
-const crops = ['crops_wheatStageB', 'crops_cornStageD', 'crops_wheatStageA'], looks = 16
-const white = new Color('#ffffff'), empty = new Color('#77777c'), worn = new Color('#8a6f55'), faded = new Color('#b9b9b9')
-const leaves = new Color('#ffc46b')  // makes the blue-green of the kit a natural green
+const crops = ['crops_wheatStageB', 'crops_wheatStageA'], looks = 16
+const empty = new Color('#77777c'), worn = new Color('#8a6f55'), faded = new Color('#b9b9b9')
+const soil = new Color('#8c9cae'), wheat = new Color('#fff0a0')  // make the orange of the kit natural
+
+const farthest = 16, labelHeight = 0.5  // how far the camera goes: farther out the flat map shows more
 
 const one = <T,>(list: T[], seed: number, salt = 0) => list[Math.floor(pick(seed, salt) * list.length)]!
-
-// Collects copies of models, then draws all copies of a model at once.
-class Layer {
-  readonly group = new Group()
-  private lists = new Map<string, { matrix: Matrix4; color: Color }[]>()
-  constructor(private models: Models, private shadows = true) {}
-  add(name: string, x: number, z: number, width: number, turn = 0, color = white, y = 0, stretch?: Vector3) {
-    const model = this.models[name]!, scale = width / Math.max(model.size.x, model.size.z)
-    const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(up, turn), stretch ?? new Vector3(scale, scale, scale))
-    if (!this.lists.has(name)) this.lists.set(name, [])
-    this.lists.get(name)!.push({ matrix, color })
-  }
-  build() {
-    this.clear()
-    for (const [name, list] of this.lists) {
-      const mesh = instances(this.models[name]!, list.length)
-      list.forEach((item, i) => { mesh.setMatrixAt(i, item.matrix); mesh.setColorAt(i, item.color) })
-      mesh.castShadow = mesh.receiveShadow = this.shadows
-      this.group.add(mesh)
-    }
-    this.lists.clear()
-  }
-  clear() {
-    for (const mesh of this.group.children) (mesh as InstancedMesh).dispose()
-    this.group.clear()
-  }
-}
-const up = new Vector3(0, 1, 0)
-function instances(model: Pick<Model, 'geometry' | 'material'>, count: number) {
-  const mesh = new InstancedMesh(model.geometry, model.material, count)
-  mesh.frustumCulled = false
-  return mesh
-}
 
 interface Walker { path: Vector3[]; length: number; start: number; look: number; side: number }
 
 export class City {
   private renderer: WebGLRenderer
   private scene = new Scene()
-  private camera = new PerspectiveCamera(26, 1, 0.1, 2000)
+  private camera = new PerspectiveCamera(26, 1, 0.08, 90)
   private controls: MapControls
-  private sky = new HemisphereLight('#a9c4f2', '#6d7a5a', 1.6)
+  private sky = new HemisphereLight('#a3b4f5', '#5f7a62', 1.6)
   private sun = new DirectionalLight('#ffe9c2', 3.1)
-  private town: Layer
+  private town: Layer; private plants: Layer
   private models: Models
   private terrain: Terrain
   private lens: Lens; private effects = true
@@ -74,14 +44,14 @@ export class City {
   private overlay = new Scene()
   private labels = new Group()
   private labelArt = new Map<string, SpriteMaterial>()
-  private walkers: Walker[] = []; private crowd: Cards; private extras: Cards
-  private feet = new InstancedMesh(new CircleGeometry(0.055, 12).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#10202a', transparent: true, opacity: 0.32, depthWrite: false }), maxWalkers)
-  private rays: InstancedMesh | undefined
-  private rayArt = { geometry: new PlaneGeometry(1, 1).translate(0, 0.5, 0), material: rayMaterial() }
-  private dust = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }), 90)
+  private walkers: Walker[] = []; private crowd: Cards
+  private feet = new InstancedMesh(new CircleGeometry(0.018, 10).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#10202a', transparent: true, opacity: 0.32, depthWrite: false }), maxWalkers)
+  private bridges: InstancedMesh | undefined; private planks: { geometry: BufferGeometry; material: MeshLambertMaterial }
+  private shine = new InstancedMesh(new SphereGeometry(0.009, 8, 6), new MeshBasicMaterial({ color: '#fff0c0' }), 300)
+  private dust = new InstancedMesh(new PlaneGeometry(1, 1), glowMaterial(), 140)
   private smoke: InstancedMesh | undefined; private chimneys: Vector3[] = []
   private puff = { geometry: new SphereGeometry(1, 8, 6), material: new MeshLambertMaterial({ color: '#e4e4e4', transparent: true, opacity: 0.55, depthWrite: false }) }
-  private plates = { geometry: new BoxGeometry(0.8, 0.02, 0.8), material: natural(new MeshLambertMaterial(), 'plain') }
+  private plates = { geometry: new BoxGeometry(0.8, 0.012, 0.8), material: natural(new MeshLambertMaterial(), 'plain') }
   private plateMesh: InstancedMesh | undefined
   private roads: Roads | undefined
   private keys = { places: '', town: '', labels: '', walkers: '' }
@@ -92,7 +62,7 @@ export class City {
   private watch: IntersectionObserver
   private still = matchMedia('(prefers-reduced-motion: reduce)')
 
-  constructor(private canvas: HTMLCanvasElement, private map: WorldMap, private art: Art) {
+  constructor(private canvas: HTMLCanvasElement, private map: WorldMap, private art: Art, private leave: () => void, private start: Vector2 | null) {
     this.models = art.models
     this.renderer = new WebGLRenderer({ canvas, antialias: true })
     this.renderer.shadowMap.enabled = true
@@ -101,25 +71,27 @@ export class City {
     this.renderer.info.autoReset = false
     this.renderer.autoClear = false
     this.town = new Layer(art.models)
-    this.terrain = new Terrain(map, art.tiles, art.plants)
-    this.lens = new Lens(this.terrain.soft, this.terrain.corner, this.terrain.span)
-    this.crowd = new Cards(art.people, maxWalkers, false, 0.35)
-    this.extras = new Cards(art.plants, 1200, true)
+    this.plants = new Layer(art.models)
+    this.terrain = new Terrain(map, art.color, art.shape)
+    this.lens = new Lens(this.terrain)
+    this.crowd = new Cards(art.people, maxWalkers)
+    this.planks = { geometry: new BoxGeometry(1.06, 0.018, 0.14), material: plankMaterial(art) }
     this.feet.count = 0
-    this.feet.frustumCulled = this.dust.frustumCulled = false
+    this.feet.frustumCulled = this.dust.frustumCulled = this.shine.frustumCulled = false
+    this.shine.count = 0
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(4096, 4096)
     this.sun.shadow.radius = 2
-    this.sun.shadow.normalBias = 0.015
+    this.sun.shadow.normalBias = 0.006
     this.sun.shadow.bias = -0.0004
-    this.scene.add(this.sky, this.sun, this.sun.target, this.terrain.group, this.town.group, this.extras.mesh, this.crowd.mesh, this.feet, this.dust)
+    this.scene.add(this.sky, this.sun, this.sun.target, this.terrain.group, this.town.group, this.plants.group, this.crowd.mesh, this.feet, this.dust, this.shine)
     this.overlay.add(this.labels)
 
     const c = this.controls = new MapControls(this.camera, canvas)
     c.enableDamping = false
     c.maxPolarAngle = 1.15
-    c.minDistance = 3
-    c.maxDistance = Math.max(map.width, map.height) * 2.6
+    c.minDistance = 1.2
+    c.maxDistance = farthest
     c.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
     c.addEventListener('change', () => {
       // The camera cannot lose the land.
@@ -132,9 +104,16 @@ export class City {
     this.setLarge(false)
     this.watch = new IntersectionObserver((e) => { this.seen = e.at(-1)!.isIntersecting; this.draw() })
     this.watch.observe(canvas)
+    canvas.addEventListener('wheel', this.wheel, { capture: true, passive: false })
     City.open++
   }
 
+  // Scrolling out past the farthest view leads back to the flat map.
+  private wheel = (e: WheelEvent) => {
+    if (!this.controls.enableZoom || e.deltaY <= 0 || this.focus < farthest * 0.98) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    this.leave()
+  }
   // Small view: the page keeps the scroll wheel and one finger. Large view: the city gets them.
   setLarge(large: boolean) {
     this.takeWheel(large)
@@ -168,23 +147,29 @@ export class City {
       this.roads = buildRoads(this.map.width, this.map.height, this.map.cells, places)
       const lived = new Set(homes)
       this.terrain.build(lived, new Set(world.sites.map((s) => s.cell).filter((c) => !lived.has(c))), this.roads)
-      this.drawRays()
-      this.drawExtras(homes)
+      this.drawBridges()
       this.bounds = this.around(places)
     }
     const newTown = changed('town', [world.houses, world.camps, look.only, world.sites.map((s) => [s.id, s.cell, s.output, s.building, s.workers, s.capacity, stage(s), Math.round(s.condition * 10)])])
-    if (newTown) this.drawTown()
+    if (newTown && !newPlaces) this.drawTown()
     if (changed('labels', [world.sites.map((s) => [s.id, s.cell, s.output, s.building, s.workers > 0]), look.only, look.picked, look.dark])) this.drawLabels()
     if (newPlaces || changed('walkers', world.commutes)) this.drawWalkers()
-    this.sky.intensity = look.dark ? 1.25 : 1.6
-    this.sun.intensity = look.dark ? 2.3 : 3.1
-    this.haze.set(0.50, 0.70, 0.80).multiplyScalar(look.dark ? 0.55 : 1)
+    this.sky.intensity = look.dark ? 0.95 : 1.55
+    this.sun.intensity = look.dark ? 1.7 : 3.3
+    this.sun.color.set(look.dark ? '#ffb98f' : '#ffe3b0')
+    if (look.dark) this.haze.set(0.12, 0.13, 0.30)
+    else this.haze.set(0.56, 0.70, 0.80)
     if (newPlaces || newTown) this.renderer.shadowMap.needsUpdate = true
     // Starts at the largest group of homes that touch, with the places around it.
-    if (first) this.reset(this.around(this.largestTown(homes), 1.2))
+    if (first) this.open(homes)
     this.draw()
   }
 
+  private open(homes: number[]) {
+    if (!this.start) { this.reset(this.around(this.largestTown(homes), 0.6)); return }
+    const { x, y } = this.start
+    this.reset({ left: x - 3, right: x + 3, top: y - 2, bottom: y + 2 })
+  }
   private around(cells: number[], room = 1) {
     const spots = (cells.length ? cells : [0]).map((c) => this.spot(c)), xs = spots.map((p) => p.x), zs = spots.map((p) => p.z)
     return { left: Math.min(...xs) - room, right: Math.max(...xs) + room, top: Math.min(...zs) - room, bottom: Math.max(...zs) + room }
@@ -202,53 +187,80 @@ export class City {
     return best
   }
 
-  // Beams of sun in the woods, along the way of the light.
-  private drawRays() {
-    if (this.rays) { this.scene.remove(this.rays); this.rays.dispose() }
-    const list = this.terrain.shafts
-    this.rays = instances(this.rayArt, Math.max(1, list.length))
-    this.rays.count = list.length
-    const lean = new Quaternion().setFromUnitVectors(up, sunWay), at = new Matrix4()
-    list.forEach((r, i) => this.rays!.setMatrixAt(i, at.compose(new Vector3(r.x, 0, r.z), lean, new Vector3(0.34 * r.size, 1.9 * r.size, 1))))
-    this.scene.add(this.rays)
-  }
-  // Lamps, benches and flowers in the towns.
-  private drawExtras(homes: number[]) {
-    const cards: Card[] = [], lit = new Set<number>()
-    const add = (name: keyof typeof plants, x: number, z: number, height: number) => { const box = plants[name]; cards.push({ x, y: 0, z, height, width: (height * box[2]) / box[3], box }) }
-    for (const cell of homes) {
-      const p = this.spot(cell), corner = cell + Math.floor(cell / this.map.width)
-      if (pick(cell, 71) < 0.5) add('pots', p.x + (pick(cell, 72) - 0.5) * 0.5, p.z + 0.40, 0.07)
-      if (pick(cell, 73) < 0.25) add('bench', p.x - 0.3, p.z - 0.38, 0.09)
-      if (this.roads!.mask[corner] && !lit.has(corner) && pick(cell, 74) < 0.7) { lit.add(corner); add('lamp', p.x - 0.36, p.z - 0.36, 0.34) }
+  // Lamps where roads meet in the towns.
+  private drawLamps() {
+    const lit = new Set<number>(), { width } = this.map, at = new Matrix4(), size = this.models['light-curved']!
+    this.lamps = []
+    for (const cell of new Set(this.look!.world.houses.map((h) => h[1]))) {
+      const corner = cell + Math.floor(cell / width), p = this.spot(cell)
+      if (!this.roads!.mask[corner] || lit.has(corner) || pick(cell, 74) > 0.75 || !this.near(p)) continue
+      lit.add(corner)
+      this.town.stand('light-curved', p.x - 0.41, p.z - 0.41, 1, -Math.PI * 0.75)
+      this.lamps.push(new Vector3(p.x - 0.435, size.size.y * size.scale * 0.97, p.z - 0.435))
     }
-    this.extras.fill(cards)
+    this.shine.count = Math.min(this.lamps.length, 300)
+    this.lamps.slice(0, 300).forEach((l, i) => this.shine.setMatrixAt(i, at.makeTranslation(l)))
+    this.shine.instanceMatrix.needsUpdate = true
   }
+  private lamps: Vector3[] = []
+  // Planks where a road crosses open water.
+  private drawBridges() {
+    const across = this.map.width + 1, { cells, width, height } = this.map, list: Matrix4[] = []
+    const wet = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height || cells[y * width + x]! % 4 === 0
+    this.roads!.mask.forEach((mask, c) => {
+      const x = c % across, y = Math.floor(c / across), p = this.corner(c)
+      if (mask & 1 && wet(x, y) && wet(x, y - 1)) list.push(new Matrix4().makeTranslation(p.x + 0.5, 0, p.z))
+      if (mask & 8 && wet(x, y) && wet(x - 1, y)) list.push(new Matrix4().makeRotationY(Math.PI / 2).setPosition(p.x, 0, p.z + 0.5))
+    })
+    if (this.bridges) { this.scene.remove(this.bridges); this.bridges.dispose() }
+    this.bridges = instances(this.planks, Math.max(1, list.length))
+    this.bridges.count = list.length
+    this.bridges.castShadow = this.bridges.receiveShadow = true
+    list.forEach((m, i) => this.bridges!.setMatrixAt(i, m))
+    this.scene.add(this.bridges)
+  }
+  private near(p: Vector3) { return Math.max(Math.abs(p.x - this.window.x), Math.abs(p.z - this.window.y)) < reach - 1 }
+  // Only the land around the middle of the view exists. It moves in steps of 4 cells.
+  private aimLand() {
+    const t = this.controls.target, x = Math.round(t.x / 4) * 4, z = Math.round(t.z / 4) * 4, key = `${x}/${z}/${this.dense}/${this.keys.places}`
+    if (key === this.landKey) return
+    this.landKey = key
+    this.window.set(x, z)
+    this.terrain.show(x, z, this.plants, this.dense)
+    this.plants.build()
+    this.drawTown()
+    this.renderer.shadowMap.needsUpdate = true
+  }
+  private dense = 1  // the share of the plants that is drawn
+  private landKey = ''
+  private window = new Vector2()
 
   private drawTown() {
     const { world, only } = this.look!, town = this.town
-    // Homes, tents and new homes share the space of a cell.
-    const cells = new Map<number, ((x: number, z: number, room: number) => void)[]>()
-    const put = (cell: number, draw: (x: number, z: number, room: number) => void) => {
+    this.drawLamps()
+    // Homes, tents and new homes share the space of a cell. `fit` makes them smaller only in a full cell.
+    const cells = new Map<number, ((x: number, z: number, fit: number) => void)[]>()
+    const put = (cell: number, draw: (x: number, z: number, fit: number) => void) => {
+      if (!this.near(this.spot(cell))) return
       if (!cells.has(cell)) cells.set(cell, [])
       cells.get(cell)!.push(draw)
     }
     for (const [id, cell, residents] of world.houses)
-      put(cell, (x, z, room) => town.add(`${one(houseNames, id)}~${residents ? Math.floor(pick(id, 5) * roofs) : roofs}`, x, z, Math.min(0.40, room * 0.94), 0, only ? faded : white))
+      put(cell, (x, z, fit) => town.stand(`${one(houseNames, id)}~${residents ? Math.floor(pick(id, 5) * roofs) : roofs}`, x, z, fit, 0, only ? faded : white))
     for (const [cell, people] of world.camps)
-      for (let k = 0; k < people; k++) put(cell, (x, z, room) => town.add('tent', x, z, Math.min(0.2, room * 0.7), pick(cell, k) * 6, only ? faded : white))
+      for (let k = 0; k < people; k++) put(cell, (x, z, fit) => town.stand('tent', x, z, fit, pick(cell, k) * 6, only ? faded : white))
     for (const s of world.sites) if (s.output === 'housing')
-      put(s.cell, (x, z, room) => town.add(`building_stage_${'ABC'[stage(s)]}`, x, z, Math.min(0.32, room * 0.85), 0, only ? faded : white))
+      put(s.cell, (x, z, fit) => town.stand(`building_stage_${'ABC'[stage(s)]}`, x, z, fit, 0, only ? faded : white))
     for (const [cell, draws] of cells) {
-      const n = Math.min(draws.length, homesPerCell), side = Math.max(1, Math.ceil(Math.sqrt(n))), room = 0.84 / side, p = this.spot(cell)
+      const n = Math.min(draws.length, homesPerCell), side = Math.max(1, Math.ceil(Math.sqrt(n))), room = Math.min(0.30, 0.86 / side), fit = Math.min(1, room / 0.245), p = this.spot(cell)
       draws.slice(0, n).forEach((draw, i) => {
         const row = Math.floor(i / side), inRow = Math.min(side, n - row * side)
-        draw(p.x + ((i % side) - (inRow - 1) / 2) * room, p.z + (row - (Math.ceil(n / side) - 1) / 2) * room, room)
+        draw(p.x + ((i % side) - (inRow - 1) / 2) * room, p.z + (row - (Math.ceil(n / side) - 1) / 2) * room, fit)
       })
     }
 
     // Workplaces.
-    const works = world.sites.filter((s) => s.output !== 'housing')
+    const works = world.sites.filter((s) => s.output !== 'housing' && this.near(this.spot(s.cell)))
     this.chimneys = []
     if (this.plateMesh) { this.scene.remove(this.plateMesh); this.plateMesh.dispose() }
     this.plateMesh = instances(this.plates, Math.max(1, works.length))
@@ -259,42 +271,42 @@ export class City {
       const p = this.spot(s.cell), busy = s.workers > 0, away = only !== null && only !== s.output
       const kind = kinds.find((k) => k.key === s.output)!
       this.plateMesh!.setMatrixAt(i, at.makeTranslation(p.x, 0.005, p.z))
-      this.plateMesh!.setColorAt(i, away ? faded : busy && !s.building ? new Color(this.look!.colors[kind.color]).lerp(white, 0.45) : new Color('#a7a49c'))
+      this.plateMesh!.setColorAt(i, away ? faded : busy && !s.building ? new Color(this.look!.colors[kind.color]).lerp(white, 0.22) : new Color('#a7a49c'))
       const tone = away ? faded : busy ? white.clone().lerp(worn, (1 - s.condition) * 0.7) : empty
-      const add = (name: string, x: number, z: number, size: number, turn = 0) => town.add(name, p.x + x, p.z + z, size, turn, /^(crops|rock)/.test(name) ? tone.clone().multiply(leaves) : tone, 0.015)
+      const add = (name: string, x: number, z: number, size = 1, turn = 0) => town.stand(name, p.x + x, p.z + z, size, turn, name === 'crops_dirtRow' ? tone.clone().multiply(soil) : name.startsWith('crops') ? tone.clone().multiply(wheat) : tone, 0.011)
       if (s.building) {
-        add(`building_stage_${'ABC'[stage(s)]}`, -0.05, 0, 0.5)
-        if (busy) add('building_scaffolding', 0.24, -0.12, 0.26)
-        add('construction-barrier', -0.12, 0.32, 0.14)
-        add('construction-cone', 0.2, 0.3, 0.06)
+        add(`building_stage_${'ABC'[stage(s)]}`, -0.05, 0, 1.7)
+        if (busy) add('building_scaffolding', 0.24, -0.14, 0.6)
+        add('construction-barrier', -0.12, 0.32)
+        add('construction-cone', 0.2, 0.3)
       } else if (s.output === 'food') {
-        add('building-i', -0.2, -0.2, 0.34)
+        add('building-i', -0.2, -0.2)
         // One field per share of the jobs that is filled. The other fields are bare soil.
         const fields = [[0.13, -0.27], [0.13, -0.09], [0.13, 0.09], [0.13, 0.27], [-0.22, 0.09], [-0.22, 0.27]], used = Math.ceil((fields.length * s.workers) / Math.max(1, s.capacity))
         fields.forEach(([x, z], k) => {
           const long = k < 4 ? 3 : 2
           for (let j = 0; j < long; j++) {
             const fx = x! + (j - (long - 1) / 2) * 0.15
-            add('crops_dirtRow', fx, z!, 0.15)
-            if (k < used) { add(one(crops, s.id), fx - 0.035, z!, 0.07); add(one(crops, s.id), fx + 0.035, z!, 0.07) }
+            add('crops_dirtRow', fx, z!, 1.1)
+            if (k < used) { add(one(crops, s.id), fx - 0.035, z!, 1.25); add(one(crops, s.id), fx + 0.035, z!, 1.25) }
           }
         })
       } else if (s.output === 'water') {
-        add('water-tower', -0.12, -0.08, 0.36)
-        add('detail-tank-large', 0.2, 0.16, 0.26)
+        add('water-tower', -0.18, -0.14)
+        add('detail-tank-large', 0.14, 0.12)
       } else if (s.output === 'energy') {
-        add('building-l', 0.1, 0.1, 0.5)
-        add('chimney-large', -0.24, -0.2, 0.26)
-        add('chimney-large', 0.08, -0.24, 0.22)
-        if (busy && !away) this.chimneys.push(this.top('chimney-large', p.x - 0.24, p.z - 0.2, 0.26), this.top('chimney-large', p.x + 0.08, p.z - 0.24, 0.22))
+        add('building-l', 0.1, 0.12)
+        add('chimney-large', -0.24, -0.2)
+        add('chimney-large', 0.04, -0.24)
+        if (busy && !away) this.chimneys.push(this.top('chimney-large', p.x - 0.24, p.z - 0.2), this.top('chimney-large', p.x + 0.04, p.z - 0.24))
       } else if (s.output === 'materials') {
-        add('building_mine_blue', 0, -0.06, 0.62)
-        add('rock_largeA', -0.28, 0.26, 0.17, 1); add('rock_largeC', 0.28, 0.28, 0.15, 2)
+        add('building_mine_blue', 0, -0.06, 1.25)
+        add('stone_largeA', -0.28, 0.26, 1, 1); add('stone_largeC', 0.28, 0.28, 0.9, 2)
       } else {
-        add(one(factories, s.id), -0.03, -0.08, 0.56)
-        add('chimney-medium', 0.3, -0.25, 0.14)
-        add(one(['shipping-container-a', 'shipping-container-b', 'shipping-container-c'], s.id, 1), -0.16, 0.3, 0.2, Math.PI / 2)
-        if (busy && !away) this.chimneys.push(this.top('chimney-medium', p.x + 0.3, p.z - 0.25, 0.14))
+        add(one(factories, s.id), -0.05, -0.08)
+        add('chimney-medium', 0.27, -0.22)
+        add(one(['shipping-container-a', 'shipping-container-b', 'shipping-container-c'], s.id, 1), -0.16, 0.26, 1, Math.PI / 2)
+        if (busy && !away) this.chimneys.push(this.top('chimney-medium', p.x + 0.27, p.z - 0.22))
       }
     })
     this.scene.add(this.plateMesh)
@@ -306,9 +318,9 @@ export class City {
       this.scene.add(this.smoke)
     }
   }
-  private top(name: string, x: number, z: number, width: number) {
-    const size = this.models[name]!.size
-    return new Vector3(x, (size.y * width) / Math.max(size.x, size.z), z)
+  private top(name: string, x: number, z: number) {
+    const { size, scale } = this.models[name]!
+    return new Vector3(x, size.y * scale, z)
   }
 
   // The same letters and colors as on the flat map.
@@ -341,7 +353,7 @@ export class City {
       if (only && s.output !== only && s.id !== picked) continue
       const kind = kinds.find((k) => k.key === s.output)
       const label = new Sprite(this.labelFor(kind, s.building ? 'plan' : s.workers ? 'busy' : 'idle', s.id === picked))
-      label.position.copy(this.spot(s.cell)).setY(0.75)
+      label.position.copy(this.spot(s.cell)).setY(labelHeight)
       label.renderOrder = s.id === picked ? 3 : 2
       label.userData = { big: s.id === picked }
       this.labels.add(label)
@@ -366,13 +378,13 @@ export class City {
         next += step
         const to = cellOf.get(site), path = to === undefined ? null : this.roads!.route(home, to), seed = home * 7919 + site * 31 + k * 104729
         if (path && path.length > 1 && this.walkers.length < maxWalkers)
-          this.walkers.push({ path: path.map((c) => this.corner(c)), length: path.length - 1, start: pick(seed, 9), look: Math.floor(pick(seed, 10) * looks), side: 0.035 + 0.045 * pick(seed, 11) })
+          this.walkers.push({ path: path.map((c) => this.corner(c)), length: path.length - 1, start: pick(seed, 9), look: Math.floor(pick(seed, 10) * looks), side: 0.012 + 0.03 * pick(seed, 11) })
       }
     }
     this.moveWalkers()
   }
   private moveWalkers() {
-    const at = new Matrix4(), place = new Vector3(), way = new Vector3(), cards: Card[] = [], pace = 0.42, e = this.camera.matrixWorld.elements
+    const at = new Matrix4(), place = new Vector3(), way = new Vector3(), cards: Card[] = [], pace = 0.28, e = this.camera.matrixWorld.elements
     this.walkers.forEach((w, i) => {
       // Goes there, waits, goes back, waits.
       const wait = 1.5, round = 2 * (w.length + wait), t = (this.clock * pace + w.start * round) % round, back = t > round / 2, s = Math.min(back ? t - round / 2 : t, w.length)
@@ -384,44 +396,45 @@ export class City {
       const across = way.x * e[0]! + way.z * e[2]!, deep = way.x * e[8]! + way.z * e[10]!
       const row = Math.abs(across) > Math.abs(deep) ? (across < 0 ? 2 : 3) : deep > 0 ? 0 : 1
       const frame = stands || !this.look?.moving ? 0 : Math.floor(this.clock * 7 + w.start * 4) % 4
-      cards.push({ x: place.x, y: 0.004, z: place.z, width: 0.144, height: 0.18, box: [w.look * 64 + frame * 16, row * 20, 16, 20] })
+      cards.push({ x: place.x, y: 0.004, z: place.z, width: 0.052, height: 0.065, box: [w.look * 64 + frame * 16, row * 20, 16, 20] })
       this.feet.setMatrixAt(i, at.makeTranslation(place.x, 0.008, place.z))
     })
     this.feet.count = cards.length
     this.feet.instanceMatrix.needsUpdate = true
     this.crowd.fill(cards)
   }
-  // Dust in the sun, around the middle of the view.
+  // Lights that float in the air around the middle of the view.
   private moveDust() {
-    const t = this.controls.target, far = this.focus, wide = Math.min(14, far * 0.8), at = new Matrix4(), size = Math.min(0.03, far * 0.0014)
-    this.dust.visible = far < 26
+    const t = this.controls.target, far = this.focus, wide = far * 0.9, at = new Matrix4(), size = far * (this.look!.dark ? 0.0060 : 0.0042), now = time.value
     for (let i = 0; i < this.dust.count; i++) {
       const r = (k: number) => pick(i, 200 + k), wrap = (v: number, m: number) => (((v % m) + m) % m) - m / 2
-      const x = t.x + wrap(r(1) * wide + time.value * (0.05 + 0.06 * r(2)) - t.x, wide), z = t.z + wrap(r(3) * wide + time.value * 0.03 - t.z, wide)
-      const glow = size * (0.4 + 0.6 * Math.max(0, Math.sin(time.value * (0.5 + r(4)) + i)))
-      this.dust.setMatrixAt(i, at.compose(new Vector3(x, 0.15 + 0.9 * r(5) + 0.05 * Math.sin(time.value * 0.7 + i), z), this.camera.quaternion, new Vector3(glow, glow, glow)))
+      const x = t.x + wrap(r(1) * wide + now * (0.02 + 0.03 * r(2)) + 0.1 * Math.sin(now * 0.5 + i) - t.x, wide), z = t.z + wrap(r(3) * wide + 0.12 * Math.sin(now * 0.37 + 2 * i) - t.z, wide)
+      const glow = size * (0.35 + 0.65 * Math.max(0, Math.sin(now * (0.5 + r(4)) + i * 2.4)))
+      this.dust.setMatrixAt(i, at.compose(new Vector3(x, this.terrain.heightAt(x, z) + 0.06 + 0.4 * r(5) + 0.04 * Math.sin(now * 0.7 + i), z), this.camera.quaternion, new Vector3(glow, glow, glow)))
     }
     this.dust.instanceMatrix.needsUpdate = true
   }
   private get focus() { return this.camera.position.distanceTo(this.controls.target) }
   // The shadow map covers what the camera sees, in steps, so that it is sharp near by.
   private aimSun() {
-    const all = Math.hypot(this.terrain.span.x, this.terrain.span.y) / 2
-    const reach = Math.min(all, 6 * 1.5 ** Math.ceil(Math.log(Math.max(1, (this.focus * 0.75) / 6)) / Math.log(1.5))), grid = reach / 4
-    const x = Math.round(this.controls.target.x / grid) * grid, z = Math.round(this.controls.target.z / grid) * grid, key = `${reach}/${x}/${z}`
-    // From far away the shadow of a house is smaller than a pixel.
-    for (const m of this.town.group.children) m.castShadow = reach < 45
+    const wideness = 1.5 * 1.5 ** Math.ceil(Math.log(Math.max(1, (this.focus * 0.75) / 1.5)) / Math.log(1.5)), grid = wideness / 4
+    const x = Math.round(this.controls.target.x / grid) * grid, z = Math.round(this.controls.target.z / grid) * grid, key = `${wideness}/${x}/${z}`
     if (key === this.sunKey) return
     this.sunKey = key
-    const c = this.sun.shadow.camera, wide = reach * 1.35
-    Object.assign(c, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.1, far: wide * 4 })
+    const c = this.sun.shadow.camera, wide = wideness * 1.35, away = wide * 2 + 4
+    Object.assign(c, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.1, far: away * 2 })
     c.updateProjectionMatrix()
     this.sun.target.position.set(x, 0, z)
-    this.sun.position.copy(this.sun.target.position).addScaledVector(sunWay, wide * 2)
+    this.sun.position.copy(this.sun.target.position).addScaledVector(sunWay, away)
     this.renderer.shadowMap.needsUpdate = true
   }
   private sunKey = ''
-  setEffects(on: boolean) { this.effects = on; this.sizeUp(); this.draw() }
+  setEffects(on: boolean) {
+    this.effects = on
+    this.scene.fog = on ? null : new Fog(0, 1, 2)
+    this.sizeUp()
+    this.draw()
+  }
 
   private moveSmoke() {
     if (!this.smoke) return
@@ -451,23 +464,24 @@ export class City {
     this.renderer.setSize(this.width, this.height, false)
     this.lens.resize(this.width * ratio, this.height * ratio)
   }
-  // A slow computer gets fewer pixels, step by step.
+  // A slow computer gets fewer pixels and plants, step by step.
   private judge(took: number) {
     if (!this.effects || took > 3000) return
     this.slow = this.slow * 0.95 + took * 0.05
     if (this.slow < 40 || this.quality <= 0.5) return
     this.quality = Math.max(0.5, this.quality - 0.25)
     this.lens.samples = this.quality > 0.7 ? 4 : 0
+    this.dense = Math.min(this.dense, this.quality)
     this.slow = 0
     this.sizeUp()
   }
 
-  // Shows every place that is in use.
+  // Shows a part of the land, as far as the camera may go.
   reset(b = this.bounds) {
-    const centre = new Vector3((b.left + b.right) / 2, 0, (b.top + b.bottom) / 2), from = new Vector3(0, 1, 0.86).normalize()
+    const centre = new Vector3((b.left + b.right) / 2, 0, (b.top + b.bottom) / 2), from = new Vector3(0, 1, 1.05).normalize()
     const corners = [b.left, b.right].flatMap((x) => [b.top, b.bottom].map((z) => new Vector3(x, 0, z)))
     this.controls.target.copy(centre)
-    for (let far = 4; far < 2000; far *= 1.04) {
+    for (let far = 2; far < farthest; far *= 1.04) {
       this.camera.position.copy(centre).addScaledVector(from, far)
       this.camera.lookAt(centre)
       this.camera.updateMatrixWorld()
@@ -477,6 +491,7 @@ export class City {
     this.draw()
   }
   zoom(factor: number) {
+    if (factor > 1 && this.focus > farthest * 0.98) { this.leave(); return }
     const arm = this.camera.position.clone().sub(this.controls.target)
     this.camera.position.copy(this.controls.target).addScaledVector(arm, MathUtils.clamp(arm.length() * factor, this.controls.minDistance, this.controls.maxDistance) / arm.length())
     this.controls.update()
@@ -489,7 +504,7 @@ export class City {
   }
 
   // Where a cell is in the view, in pixels.
-  project(cell: number, height = 0.75): Spot {
+  project(cell: number, height = labelHeight): Spot {
     this.camera.updateMatrixWorld()
     const p = this.spot(cell).setY(height).project(this.camera)
     return { cell, x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height }
@@ -538,8 +553,9 @@ export class City {
   private static open = 0  // views share the time of the weather
   private paint() {
     this.camera.updateMatrixWorld()
+    this.aimLand()
     this.aimSun()
-    this.terrain.plants.face(this.camera); this.extras.face(this.camera); this.crowd.face(this.camera)
+    this.crowd.face(this.camera)
     this.moveWalkers()
     this.moveSmoke()
     this.moveDust()
@@ -548,9 +564,12 @@ export class City {
     r.setClearColor(new Color().setRGB(this.haze.x, this.haze.y, this.haze.z))
     if (this.effects) {
       r.autoClear = true
-      this.lens.render(r, this.scene, this.camera, this.focus, this.haze, this.look!.dark ? 1 : 0)
+      this.lens.render(r, this.scene, this.camera, this.sun, this.controls.target, this.haze, this.look!.dark ? 1 : 0)
       r.autoClear = false
     } else {
+      const fog = this.scene.fog as Fog
+      fog.color.setRGB(this.haze.x, this.haze.y, this.haze.z)
+      fog.near = this.focus + 5; fog.far = this.focus + 17
       r.setRenderTarget(null)
       r.clear()
       r.render(this.scene, this.camera)
@@ -566,32 +585,40 @@ export class City {
   dispose() {
     cancelAnimationFrame(this.frame)
     this.watch.disconnect()
+    this.canvas.removeEventListener('wheel', this.wheel, { capture: true })
     this.controls.dispose()
     City.open--
-    this.town.clear(); this.terrain.dispose(); this.lens.dispose(); this.crowd.dispose(); this.extras.dispose()
-    for (const m of [this.plateMesh, this.smoke, this.rays, this.feet, this.dust]) m?.dispose()
-    for (const m of [this.feet, this.dust]) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose() }
-    for (const part of [this.puff, this.plates, this.rayArt]) { part.geometry.dispose(); part.material.dispose() }
+    this.town.clear(); this.terrain.dispose(); this.lens.dispose(); this.crowd.dispose(); this.plants.clear()
+    for (const m of [this.plateMesh, this.smoke, this.bridges, this.feet, this.dust, this.shine]) m?.dispose()
+    for (const m of [this.feet, this.dust, this.shine]) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose() }
+    for (const part of [this.puff, this.plates, this.planks]) { part.geometry.dispose(); part.material.dispose() }
     for (const art of this.labelArt.values()) { art.map?.dispose(); art.dispose() }
     // Frees the copies on this graphics context. Another open city loads its own again.
     for (const m of Object.values(this.models)) { m.geometry.dispose(); (m.material as MeshLambertMaterial).map?.dispose(); m.material.dispose() }
-    for (const t of [this.art.tiles, this.art.plants, this.art.people]) t.dispose()
+    for (const t of [this.art.color, this.art.shape, this.art.people]) t.dispose()
     this.renderer.dispose()
   }
 }
 
 const stage = (s: Site) => Math.min(2, Math.floor(s.progress * 3))
 
-function rayMaterial() {
-  const m = new MeshBasicMaterial({ color: '#ffe9a8', transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })
+// A soft round light.
+function glowMaterial() {
+  const m = new MeshBasicMaterial({ color: '#ffe08a', transparent: true, blending: AdditiveBlending, depthWrite: false })
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; varying float vSeed;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = uv; vSeed = instanceMatrix[3].x * 3.1 + instanceMatrix[3].z;')
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; varying float vSeed; uniform float uTime;')
-      .replace('#include <opaque_fragment>', `float across = abs(vAt.x - 0.5) * 2.0;
-        diffuseColor.a = pow(1.0 - across, 1.5) * smoothstep(0.0, 0.12, vAt.y) * pow(1.0 - vAt.y, 1.3) * (0.20 + 0.07 * sin(uTime * 0.5 + vSeed));
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = uv * 2.0 - 1.0;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;')
+      .replace('#include <opaque_fragment>', `float out_ = length(vAt);
+        diffuseColor.a = 0.35 * pow(max(0.0, 1.0 - out_), 2.5) + smoothstep(0.24, 0.10, out_);
+        outgoingLight *= 1.6;
         #include <opaque_fragment>`)
   }
   return m
+}
+function plankMaterial(art: Art) {
+  return natural(new MeshLambertMaterial(), 'planks', (shader) => {
+    shader.uniforms.tColor = { value: art.color }
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform highp sampler2DArray tColor;\nvoid main() {')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = texture(tColor, vec3(vPlace.xz * 2.6, 6.0)).rgb;')
+  })
 }

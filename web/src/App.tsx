@@ -32,7 +32,6 @@ export function App() {
   const [years, setYears] = useState('100')
   const [resets, setResets] = useState(0)  // the same settings can start again
   const [setup, setSetup] = useState(false)
-  const [flat, setFlat] = useState(() => localStorage.getItem('clover-view') === 'flat')
   const [rate, setRate] = useState(0)  // measured days per second
   const pace = useRef<{ at: number; day: number; speed: number }[]>([])
   const header = useRef<HTMLElement>(null)
@@ -90,7 +89,6 @@ export function App() {
     watch.observe(header.current)
     return () => watch.disconnect()
   }, [!state])
-  const chooseView = (next: boolean) => { setFlat(next); localStorage.setItem('clover-view', next ? 'flat' : '3d') }
 
   // Space plays and pauses, unless the key belongs to a control.
   const playing = state?.playing
@@ -197,7 +195,7 @@ export function App() {
               <h2 className="text-base font-semibold">{w.name}</h2>
               <p className="text-dim">{w.market ? 'Private owners, prices and wages' : 'Common ownership, a plan and rations'}</p>
             </div>
-            {maps[i] && <MapView key={runKey} map={maps[i]} world={w} playing={state.playing} flat={flat} setFlat={chooseView} openCitizen={(id) => openCitizen(i, id)} />}
+            {maps[i] && <MapView key={runKey} map={maps[i]} world={w} playing={state.playing} openCitizen={(id) => openCitizen(i, id)} />}
             {w.audit && <p role="alert" className="font-semibold">Accounting error: {w.audit}</p>}
           </section>
         ))}

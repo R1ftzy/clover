@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
+import { Vector2 } from 'three'
 import { kinds } from './api'
 import { City } from './city'
-import type { ViewProps } from './MapView'
+import type { Start, ViewProps } from './MapView'
 import { loadArt } from './models'
 import { useDark } from './theme'
 
-export default function CityView({ map, world, only, picked, playing, large, effects, onHover, onPick, onFail }: ViewProps & { playing: boolean; large: boolean; effects: boolean; onFail: (reason: string) => void }) {
+export default function CityView({ map, world, only, picked, playing, large, effects, start, onHover, onPick, onLeave, onFail }: ViewProps & { playing: boolean; large: boolean; effects: boolean; start: Start | null; onLeave: () => void; onFail: (reason: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [city, setCity] = useState<City | null>(null)
   const press = useRef({ x: 0, y: 0, moved: false, down: false })
   const dark = useDark()
+  const leave = useRef(onLeave), from = useRef(start)
+  leave.current = onLeave
 
   useEffect(() => {
     let made: City | undefined, live = true
@@ -17,7 +20,7 @@ export default function CityView({ map, world, only, picked, playing, large, eff
     const watch = new ResizeObserver(() => made?.resize(el.clientWidth, el.clientHeight))
     loadArt().then((art) => {
       if (!live) return
-      made = new City(el, map, art)
+      made = new City(el, map, art, () => leave.current(), from.current && new Vector2(from.current.x - map.width / 2, from.current.y - map.height / 2))
       made.resize(el.clientWidth, el.clientHeight)
       watch.observe(el)
       setCity(made)
@@ -31,7 +34,7 @@ export default function CityView({ map, world, only, picked, playing, large, eff
     const css = getComputedStyle(canvas.current!), paint = (name: string) => css.getPropertyValue(name).trim()
     city.update({ world, only, picked, dark, moving: playing, ink: paint('--ink'), panel: paint('--panel'), colors: Object.fromEntries(kinds.map((k) => [k.color, paint(k.color)])) })
   }, [city, world, only, picked, dark, playing])
-  useEffect(() => { city?.setLarge(large) }, [city, large])
+  useEffect(() => { city?.setLarge(large); if (from.current?.wheel) city?.takeWheel(true) }, [city, large])
   useEffect(() => { city?.setEffects(effects) }, [city, effects])
 
   const under = (e: React.MouseEvent) => {
@@ -49,7 +52,7 @@ export default function CityView({ map, world, only, picked, playing, large, eff
           const p = press.current
           if (p.down) { p.moved ||= Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5; return }
           const at = under(e)
-          onHover(at.cell === undefined ? null : { site: at.site, ...city!.project(at.cell, at.site === undefined ? 0.4 : 1) })
+          onHover(at.cell === undefined ? null : { site: at.site, ...city!.project(at.cell, at.site === undefined ? 0.25 : 0.62) })
         }}
         onPointerLeave={() => { press.current.down = false; city?.takeWheel(large); onHover(null) }}
         onClick={(e) => { if (!press.current.moved) onPick(under(e).site ?? null) }} />
@@ -59,7 +62,7 @@ export default function CityView({ map, world, only, picked, playing, large, eff
         <button className={tool} aria-label="Turn right" title="Turn right" onClick={() => city?.turn(Math.PI / 8)}>↻</button>
         <button className={tool} aria-label="Zoom out" title="Zoom out" onClick={() => city?.zoom(1.3)}>−</button>
         <button className={tool} aria-label="Zoom in" title="Zoom in" onClick={() => city?.zoom(1 / 1.3)}>+</button>
-        <button className={`${tool} !w-auto px-2 !text-sm`} title="Show every place that is in use" onClick={() => city?.reset()}>Show all</button>
+        <button className={`${tool} !w-auto px-2 !text-sm`} title="Back to the map of the whole world" onClick={onLeave}>Whole map</button>
       </div>
     </div>
   )

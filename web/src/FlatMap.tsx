@@ -1,20 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
 import { kinds } from './api'
-import type { ViewProps } from './MapView'
+import type { Start, ViewProps } from './MapView'
 import { useDark } from './theme'
 
 // The map from above, one square per cell.
-export function FlatMap({ map, world, only, picked, onHover, onPick }: ViewProps) {
+export function FlatMap({ map, world, only, picked, onHover, onPick, onEnter }: ViewProps & { onEnter: (at: Start) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const wheel = useRef(false), enter = useRef(onEnter)  // the page keeps the scroll wheel until a click on the map
+  enter.current = onEnter
   const [width, setWidth] = useState(0)
   const dark = useDark()
+
+  // The place under the pointer, in cells.
+  const place = (e: { clientX: number; clientY: number }) => {
+    const box = canvas.current!.getBoundingClientRect()
+    return { x: ((e.clientX - box.left) / box.width) * map.width, y: ((e.clientY - box.top) / box.height) * map.height }
+  }
 
   useEffect(() => {
     const el = canvas.current!
     const watch = new ResizeObserver(() => setWidth(el.clientWidth))
     watch.observe(el)
-    return () => watch.disconnect()
-  }, [])
+    const scroll = (e: WheelEvent) => {
+      if (!wheel.current || e.deltaY >= 0) return
+      e.preventDefault()
+      enter.current({ ...place(e), wheel: true })
+    }
+    el.addEventListener('wheel', scroll, { passive: false })
+    return () => { watch.disconnect(); el.removeEventListener('wheel', scroll) }
+  }, [map])
 
   useEffect(() => {
     const el = canvas.current
@@ -83,6 +97,7 @@ export function FlatMap({ map, world, only, picked, onHover, onPick }: ViewProps
   return (
     <canvas ref={canvas} className="block w-full cursor-pointer" style={{ aspectRatio: `${map.width} / ${map.height}` }}
       role="img" aria-label={`Map of ${world.name}. The table lists the same workplaces.`}
-      onPointerMove={(e) => onHover(under(e))} onPointerLeave={() => onHover(null)} onClick={(e) => onPick(under(e).site ?? null)} />
+      onPointerMove={(e) => onHover(under(e))} onPointerLeave={() => { wheel.current = false; onHover(null) }}
+      onClick={(e) => { wheel.current = true; onPick(under(e).site ?? null) }} onDoubleClick={(e) => onEnter(place(e))} />
   )
 }

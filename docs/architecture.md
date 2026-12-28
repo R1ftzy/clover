@@ -102,19 +102,27 @@ This was a short study of public pages and abstracts, not of the source code of 
 
 ## The 3D city
 
-The view draws the answer of `/api/state` with three.js. It has no effect on the simulation. It mixes 3D buildings with flat pixel pictures that turn to the camera.
+The view draws the answer of `/api/state` with three.js. It has no effect on the simulation. It mixes 3D models with flat pixel people that turn to the camera.
+
+The page starts with the flat map. The 3D code, models and materials load only when somebody zooms in: with the button, a double-click, or the scroll wheel after a click on the map. Zooming out past the farthest view leads back to the flat map. Only the land within 24 cells of the middle of the view exists; it is built again when the view moves 4 cells.
 
 | File | Work |
 |---|---|
-| `city.ts` | Homes, workplaces, people on the roads, labels, camera, the drawing loop |
-| `terrain.ts` | Ground, cliffs, water, plants |
+| `city.ts` | Homes, workplaces, people on the roads, bridges, lamps, labels, camera, the drawing loop |
+| `terrain.ts` | Heightmap, ground, water, plants |
+| `layer.ts` | Draws all copies of a model at once |
 | `roads.ts` | Roads on the borders between cells |
-| `sprites.ts` | Pictures that turn to the camera, and to the sun for their shadow |
-| `light.ts` | Cloud shadows, mist, haze, glow, depth of field, colour |
-| `models.ts` | Loads the files in `web/public` |
+| `sprites.ts` | People: pictures that turn to the camera |
+| `light.ts` | Cloud shadows, ambient occlusion, fog, haze, glow, depth of field, colour |
+| `models.ts` | Loads the files in `web/public`; the scale of each kit |
 
-From the state: homes and residents, tents (people without a home), workplaces, workers, condition, building progress, trips to work, and the kind of land in each cell. Decoration: roads, plants, heights, weather, looks and pace of people, house models, and all land outside the map.
+From the state: homes and residents, tents (people without a home), workplaces, workers, condition, building progress, trips to work, and the kind of land in each cell. Decoration: roads, bridges, lamps, plants, heights, weather, floating lights, looks and pace of people, house models, and all land outside the map.
 
-The light follows the renderer of ronik's Gen 5 recompilation project: bluish shade, level sheets of mist, crossing waves on the water, depth of field, highlights that roll off.
+- **Size:** each model kit has one scale, so houses, trees and people fit each other. Homes get smaller only in a cell with more than 9 of them.
+- **Heights:** each cell has a rough height: hills rise and water deepens with the distance to other land. A smooth curve (cubic B-spline) joins them, with 4 points in each cell. Cells in use and cells beside a road stay level at 0.
+- **Ground:** each material has colour, normal, roughness, occlusion and height maps. Where two materials meet, the higher parts of each show first.
+- **Air:** one pass at half the size computes screen-space ambient occlusion and the fog. The fog lies on the heightmap and is thicker in forests. It takes the shadow map and the cloud shadows at 12 places along each line of sight, which makes the sunbeams.
 
-Speed: a slow computer gets fewer pixels step by step. "Light effects" turns the lens effects off. A view that is not on the screen does not draw. With "reduce motion" in the system settings, nothing moves by itself. The 3D code loads only when the view is open. Without WebGL the flat map appears. Credits: [assets.md](assets.md).
+The light follows the renderer of ronik's Gen 5 recompilation project: bluish shade, crossing waves on the water, depth of field, highlights that roll off. The dark theme shows dusk.
+
+Speed: a slow computer gets fewer pixels and plants step by step. "Light effects" turns fog, occlusion and lens effects off. A view that is not on the screen does not draw. With "reduce motion" in the system settings, nothing moves by itself. Without WebGL the flat map stays. Credits: [assets.md](assets.md).

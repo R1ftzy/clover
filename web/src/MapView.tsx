@@ -18,15 +18,19 @@ export interface ViewProps {
   onHover: (at: Hover | null) => void; onPick: (site: number | null) => void
 }
 
-// three.js is large, so it loads only for the 3D view.
+// Where the 3D view opens, in cells. `wheel`: the scroll wheel opened it and goes on to zoom.
+export interface Start { x: number; y: number; wheel?: boolean }
+
+// three.js and the models are large, so they load only when somebody zooms in.
 const CityView = lazy(() => import('./CityView'))
 
-export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
-  map: WorldMap; world: WorldState; playing: boolean; flat: boolean; setFlat: (flat: boolean) => void; openCitizen: (id: number) => void
+export function MapView({ map, world, playing, openCitizen }: {
+  map: WorldMap; world: WorldState; playing: boolean; openCitizen: (id: number) => void
 }) {
   const [hover, setHover] = useState<Hover | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
   const [only, setOnly] = useState<string | null>(null)
+  const [near, setNear] = useState(false), [start, setStart] = useState<Start | null>(null)
   const [large, setLarge] = useState(false)
   const [failed, setFailed] = useState('')
   const [effects, setEffects] = useState(() => localStorage.getItem('clover-effects') !== 'off')
@@ -47,7 +51,10 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
   const tip = over ? `${title(over)}: ${status(over)}`
     : houses.length || people ? `${houses.length} ${houses.length === 1 ? 'home' : 'homes'}, ${people} people${outside ? `, ${outside} without a home` : ''}` : ''
   const view = { map, world, only, picked, onHover: setHover, onPick: setPicked }
-  const showFlat = flat || !!failed
+  const showFlat = !near || !!failed
+  const enter = (at: Start | null) => { setFailed(''); setHover(null); setStart(at); setNear(true) }
+  const leave = () => { setHover(null); setNear(false) }
+  const pickedAt = () => site ? { x: (site.cell % map.width) + 0.5, y: Math.floor(site.cell / map.width) + 0.5 } : null
   const choice = (on: boolean) => `min-h-8 border px-2 ${on ? 'border-ink font-semibold' : 'border-line text-dim hover:text-ink'}`
 
   const facts: [string, React.ReactNode][] = !site ? [] : [
@@ -68,19 +75,17 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
       <div className={large ? 'flex min-h-[60vh] flex-1 flex-col lg:min-h-0' : ''}>
         <div className="mb-2 flex flex-wrap items-center gap-1">
           {large && <b className="mr-2">{world.name}</b>}
-          <div className="flex gap-1" role="group" aria-label={`View of ${world.name}`}>
-            <button className={choice(!showFlat)} aria-pressed={!showFlat} onClick={() => { setFailed(''); setFlat(false) }}>3D city</button>
-            <button className={choice(showFlat)} aria-pressed={showFlat} onClick={() => setFlat(true)}>Flat map</button>
-          </div>
+          {showFlat ? <button className={choice(false)} title={site ? 'Opens the 3D city at the selected place' : 'Opens the 3D city at the largest town'} onClick={() => enter(pickedAt())}>+ Zoom in to 3D</button>
+            : <button className={choice(false)} onClick={leave}>− Whole map</button>}
           {!showFlat && <button className={`${choice(effects)} ml-auto`} aria-pressed={effects} title="Mist, glow, blur and richer colors. Turn them off on a slow computer."
             onClick={() => { setEffects(!effects); localStorage.setItem('clover-effects', effects ? 'off' : 'on') }}>Light effects</button>}
           <button className={`${choice(false)} ${showFlat ? 'ml-auto' : ''}`} onClick={() => setLarge(!large)}>{large ? 'Close full view (Esc)' : 'Full view'}</button>
         </div>
-        {failed && !flat && <p role="status" className="mb-2 text-dim">This browser cannot show the 3D city, so you see the flat map. ({failed})</p>}
+        {failed && near && <p role="status" className="mb-2 text-dim">This browser cannot show the 3D city, so you see the flat map. ({failed})</p>}
         <div ref={frame} className={`relative ${large && !showFlat ? 'min-h-0 flex-1' : ''}`}>
-          {showFlat ? <FlatMap {...view} /> : (
+          {showFlat ? <FlatMap {...view} onEnter={enter} /> : (
             <Suspense fallback={<p className="grid aspect-[3/2] place-items-center text-dim">Loading the 3D view…</p>}>
-              <CityView {...view} playing={playing} large={large} effects={effects} onFail={setFailed} />
+              <CityView {...view} playing={playing} large={large} effects={effects} start={start} onLeave={leave} onFail={setFailed} />
             </Suspense>
           )}
           {tip && hover && (() => {
@@ -92,8 +97,8 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
           })()}
         </div>
         <p className="mt-2 text-xs text-dim">{showFlat
-          ? 'Color: people work there. Outline: empty. Dashes: being built. Gray squares: homes. Click a marker for details.'
-          : 'Drag to move, right-drag to turn, click the city and then scroll to zoom. On a phone, use two fingers. Click a letter for details.'}</p>
+          ? 'Color: people work there. Outline: empty. Dashes: being built. Gray squares: homes. Click a marker for details. Double-click the map, or click it and scroll in, to see that place in 3D.'
+          : 'Drag to move, right-drag to turn, click the city and then scroll to zoom. Zoom all the way out to see the whole map. On a phone, use two fingers. Click a letter for details.'}</p>
       </div>
       <div className={large ? 'lg:w-96 lg:shrink-0 lg:overflow-y-auto' : ''}>
 
@@ -147,7 +152,7 @@ export function MapView({ map, world, playing, flat, setFlat, openCitizen }: {
             <li>A farm grows crops on as many fields as it has workers for. Smoke: a power plant or a factory has workers.</li>
             <li>Construction sites grow in three steps, from the real progress.</li>
             <li>The people on the roads take the trips to work that people really make, at most 160 at a time. Their looks and their pace are decoration.</li>
-            <li>The kind of land in each cell is real: water, plain, forest or hill. Roads, plants, heights, weather, house models and all land outside the map are decoration.</li>
+            <li>The kind of land in each cell is real: water, plain, forest or hill. Roads, bridges, lamps, plants, heights, weather, floating lights, house models and all land outside the map are decoration.</li>
           </ul>
         </details>
       )}
