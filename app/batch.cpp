@@ -17,12 +17,18 @@ namespace {
 struct Outcome {
     std::array<double, kMetrics> lastYear{};  // mean of the last 12 monthly rows
     double totalBirths = 0, totalDeaths = 0, totalHungerDeaths = 0;
+    bool extinct = false;
     std::uint64_t hash = 0;
     std::string audit;
 };
 
 Outcome outcome(const World& w) {
     Outcome o;
+    o.extinct = w.living.empty();
+    // These counters reset when a completed month enters history.
+    o.totalBirths = w.monthBirths;
+    o.totalDeaths = w.monthDeaths;
+    o.totalHungerDeaths = w.monthHungerDeaths;
     const size_t n = w.history.size(), first = n > 12 ? n - 12 : 0;
     for (int m = 0; m < kMetrics; ++m) {
         double sum = 0;
@@ -93,7 +99,7 @@ json runBatch(const ExperimentConfig& config, int runs, int threads) {
         int extinct = 0;
         for (int i = 0; i < runs; ++i) {
             const Outcome& o = results[i][w];
-            extinct += o.lastYear[Population] < 1;
+            extinct += o.extinct;
             json row = {{"seed", config.seed + static_cast<std::uint64_t>(i)}, {"hash", std::to_string(o.hash)}, {"audit", o.audit}};
             for (int m = 0; m < kMetrics; ++m) row[metricInfo()[m].key] = o.lastYear[m];
             row["hunger_deaths_total"] = o.totalHungerDeaths;
@@ -161,7 +167,7 @@ json runSensitivity(const ExperimentConfig& config, int runs, int threads, doubl
             }
             for (int i = 0; i < runs; ++i) {
                 const Outcome& o = results[c * runs + i][w];
-                extinct += o.lastYear[Population] < 1;
+                extinct += o.extinct;
                 bad += !o.audit.empty();
             }
             world["extinctRuns"] = extinct;

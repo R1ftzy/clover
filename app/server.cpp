@@ -96,7 +96,8 @@ json Runner::stateLocked() const {
                           {"store", stockJson(w.store)}, {"sites", sites}, {"homes", homes}, {"audit", w.audit()}});
     }
     return {{"day", sim_->day()}, {"endDay", config_.days}, {"playing", playing_}, {"speed", speed_},
-            {"seed", config_.seed}, {"population", config_.params.population}, {"worlds", worlds}};
+            {"seed", config_.seed}, {"seedText", std::to_string(config_.seed)},
+            {"population", config_.params.population}, {"worlds", worlds}};
 }
 
 json Runner::state() {
@@ -194,9 +195,7 @@ json Runner::control(const json& command) {
         for (int i = 0; i < days && sim_->day() < config_.days; ++i) sim_->step();
     } else if (action == "reset") {
         ExperimentConfig c = config_;
-        c.seed = command.value("seed", c.seed);
-        c.params.population = command.value("population", c.params.population);
-        c.days = command.value("days", c.days);
+        applyResetOptions(c, command);
         auto fresh = std::make_unique<Simulation>(c);  // throws before anything changes
         playing_ = false;
         config_ = c;

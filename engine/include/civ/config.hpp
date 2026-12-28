@@ -49,6 +49,7 @@ struct Rules {
 // Physical and human constants. Always identical in both worlds.
 struct Params {
     int population = 100;
+    bool pairedHealth = false;
 
     // Daily needs of an adult. A child under 14 needs childShare of them.
     double foodNeed = 1.0;

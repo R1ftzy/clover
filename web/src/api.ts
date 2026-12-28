@@ -10,7 +10,7 @@ export interface WorldState {
   store: Record<string, number>; sites: Site[]; homes: [number, number][]; audit: string
 }
 export interface State {
-  day: number; endDay: number; playing: boolean; speed: number; seed: number; population: number; worlds: WorldState[]
+  day: number; endDay: number; playing: boolean; speed: number; seedText: string; population: number; worlds: WorldState[]
 }
 export interface WorldMap { width: number; height: number; cells: number[] }
 export interface Brief {
