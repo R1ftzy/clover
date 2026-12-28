@@ -13,7 +13,7 @@ enum class Allocation { Market, Plan };
 enum class Inheritance { Family, Collective };
 
 // The institutions. This is the only part that differs between the two worlds.
-// Political governance is a separate subsystem (milestone 4), not a field here.
+// Political governance is a separate subsystem (milestone 5), not a field here.
 struct Rules {
     std::string name = "World";
     Ownership ownership = Ownership::Private;

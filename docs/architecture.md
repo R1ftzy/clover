@@ -29,7 +29,7 @@ The engine never calls anything outside itself. The app layer depends on the eng
 
 Both worlds start with the same map, people, traits and physical stocks. The builder does not read the rules, and a test checks this.
 Hybrid rules are refused with an error, because no code supports them yet.
-Political governance is not part of `Rules`. It will be a separate subsystem in milestone 4.
+Political governance is not part of `Rules`. It will be a separate subsystem in milestone 5.
 
 ## Time
 
